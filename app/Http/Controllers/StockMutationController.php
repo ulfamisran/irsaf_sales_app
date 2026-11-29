@@ -1136,7 +1136,8 @@ class StockMutationController extends Controller
         $this->assertCanAccessStockLocation($user, $fromType, $fromId);
         $categoryId = $validated['category_id'] ?? null;
 
-        $productIds = ProductUnit::query()
+        // Produk berserial: punya unit in_stock di lokasi asal.
+        $serialProductIds = ProductUnit::query()
             ->where('location_type', $fromType)
             ->where('location_id', $fromId)
             ->where('status', ProductUnit::STATUS_IN_STOCK)
@@ -1144,9 +1145,28 @@ class StockMutationController extends Controller
             ->distinct()
             ->pluck('product_id');
 
+        // Produk tanpa serial (aksesori dll): stok qty > 0 di lokasi asal.
+        $qtyProductIds = Stock::query()
+            ->where('location_type', $fromType)
+            ->where('location_id', $fromId)
+            ->where('quantity', '>', 0)
+            ->pluck('product_id');
+
+        $productIds = $serialProductIds->merge($qtyProductIds)->unique()->filter()->values();
+        if ($productIds->isEmpty()) {
+            return response()->json(['products' => []]);
+        }
+
+        $stockQtyByProduct = Stock::query()
+            ->where('location_type', $fromType)
+            ->where('location_id', $fromId)
+            ->whereIn('product_id', $productIds)
+            ->pluck('quantity', 'product_id');
+
         $query = Product::query()
             ->whereIn('id', $productIds)
             ->where('is_active', true)
+            ->with(['category:id,requires_serial'])
             ->withCount([
                 'units as in_stock_count' => fn ($q) => $q
                     ->where('location_type', $fromType)
@@ -1164,15 +1184,27 @@ class StockMutationController extends Controller
         $products = $query->limit(500)->get(['id', 'sku', 'brand', 'series', 'color', 'selling_price', 'category_id']);
 
         return response()->json([
-            'products' => $products->map(fn ($p) => [
-                'id' => $p->id,
-                'sku' => $p->sku ?? '',
-                'brand' => $p->brand ?? '',
-                'series' => $p->series ?? '',
-                'color' => $p->color ?? '',
-                'selling_price' => $p->selling_price,
-                'in_stock_count' => $p->in_stock_count ?? 0,
-            ])->values(),
+            'products' => $products->map(function ($p) use ($stockQtyByProduct) {
+                $inStockCount = (int) ($p->in_stock_count ?? 0);
+                $stockQuantity = (int) ($stockQtyByProduct[$p->id] ?? 0);
+                $requiresSerial = (bool) ($p->category?->requires_serial ?? true);
+                // Ada unit in_stock → wajib pilih serial; jika tidak, pakai qty stok.
+                $availableQty = $inStockCount > 0 ? $inStockCount : $stockQuantity;
+
+                return [
+                    'id' => $p->id,
+                    'sku' => $p->sku ?? '',
+                    'brand' => $p->brand ?? '',
+                    'series' => $p->series ?? '',
+                    'color' => $p->color ?? '',
+                    'selling_price' => $p->selling_price,
+                    'requires_serial' => $requiresSerial,
+                    'in_stock_count' => $inStockCount,
+                    'stock_quantity' => $stockQuantity,
+                    'available_qty' => $availableQty,
+                    'uses_serial' => $inStockCount > 0,
+                ];
+            })->filter(fn ($p) => (int) $p['available_qty'] > 0)->values(),
         ]);
     }
 
@@ -1249,6 +1281,24 @@ class StockMutationController extends Controller
                 $quantity = ! empty($serialNumbers) ? count($serialNumbers) : (int) ($item['quantity'] ?? 0);
                 $biayaDistribusi = (float) ($item['biaya_distribusi_per_unit'] ?? 0);
                 $affectsHpp = filter_var($item['affects_hpp'] ?? false, FILTER_VALIDATE_BOOLEAN);
+
+                if ($quantity <= 0) {
+                    throw new \InvalidArgumentException(
+                        __('Jumlah distribusi harus lebih dari 0 untuk produk: :sku', ['sku' => $product->sku ?? $product->id])
+                    );
+                }
+
+                $hasSelectableUnits = ProductUnit::query()
+                    ->where('product_id', $product->id)
+                    ->where('location_type', $fromLocationType)
+                    ->where('location_id', $fromLocationId)
+                    ->where('status', ProductUnit::STATUS_IN_STOCK)
+                    ->exists();
+                if ($hasSelectableUnits && empty($serialNumbers)) {
+                    throw new \InvalidArgumentException(
+                        __('Produk :sku memiliki serial di lokasi asal. Pilih nomor serial.', ['sku' => $product->sku ?? $product->id])
+                    );
+                }
 
                 if ($biayaDistribusi > 0 && empty($serialNumbers)) {
                     throw new \InvalidArgumentException(

@@ -97,13 +97,14 @@ class StockMutationService
             $invoiceNumber,
             $distributionId
         ) {
-            // If this product/location already uses serial-numbered units, force serial mutation.
-            $hasUnitsAtFrom = ProductUnit::where('product_id', $product->id)
+            // Ada unit siap distribusi (in_stock) → wajib pilih serial, jangan kurangi qty saja.
+            $hasSelectableUnitsAtFrom = ProductUnit::where('product_id', $product->id)
                 ->where('location_type', $fromLocationType)
                 ->where('location_id', $fromLocationId)
+                ->where('status', ProductUnit::STATUS_IN_STOCK)
                 ->exists();
-            if ($hasUnitsAtFrom) {
-                throw new InvalidArgumentException(__('This stock uses serial numbers. Please mutate by serial number list.'));
+            if ($hasSelectableUnitsAtFrom) {
+                throw new InvalidArgumentException(__('Stok produk ini memakai nomor serial. Pilih serial yang akan didistribusikan.'));
             }
 
             $fromStock = Stock::firstOrCreate(

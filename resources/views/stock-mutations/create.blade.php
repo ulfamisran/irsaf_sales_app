@@ -470,11 +470,15 @@
             productOptionHtml(p) {
                 const price = p.selling_price != null ? Number(p.selling_price).toLocaleString('id-ID') : '0';
                 const color = p.color ? ` <span class="text-slate-400">-</span> <span class="text-xs text-slate-600">${escAttr(p.color)}</span>` : '';
+                const available = Number(p.available_qty ?? p.in_stock_count ?? p.stock_quantity ?? 0);
+                const stockLabel = p.uses_serial
+                    ? `(${available} unit serial)`
+                    : `(${available} stok)`;
                 return `<div class="product-option px-3 py-2 cursor-pointer hover:bg-indigo-50 text-sm" data-id="${p.id}" data-brand="${escAttr(p.brand)}" data-series="${escAttr(p.series)}" data-sku="${escAttr(p.sku)}" data-color="${escAttr(p.color)}">` +
                     `<div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">` +
                     `<span class="text-xs text-slate-500">${escAttr(p.sku)}</span> <span class="text-slate-400">-</span> <span class="text-slate-800">${escAttr(p.brand)} ${escAttr(p.series)}</span>${color}` +
                     ` <span class="text-slate-400">-</span> <span class="text-emerald-600 font-medium ml-auto">${price}</span></div>` +
-                    `<span class="text-xs text-slate-500">(${p.in_stock_count ?? 0} unit)</span></div>`;
+                    `<span class="text-xs text-slate-500">${stockLabel}</span></div>`;
             }
 
             filterProducts() {
@@ -556,6 +560,26 @@
                 }
             }
 
+            selectedProduct() {
+                const id = this.productIdInput?.value;
+                if (!id) return null;
+                return this.products.find(x => String(x.id) === String(id)) || null;
+            }
+
+            applyQtyModeForProduct(product) {
+                const available = Number(product?.available_qty ?? product?.stock_quantity ?? 0);
+                if (this.qtyEl) {
+                    this.qtyEl.removeAttribute('readonly');
+                    if (available > 0) {
+                        this.qtyEl.max = String(available);
+                        this.qtyEl.placeholder = `Maks ${available}`;
+                    } else {
+                        this.qtyEl.removeAttribute('max');
+                        this.qtyEl.placeholder = '0';
+                    }
+                }
+            }
+
             renderSerials(serials, meta = {}) {
                 this.currentSerials = serials || [];
                 if (meta.serial_hpp) this.serialHppMap = meta.serial_hpp;
@@ -564,13 +588,25 @@
                 if (this.currentSerials.length === 0) {
                     setVisible(this.serialsTools, false);
                     setVisible(this.serialsList, false);
-                    if (this.serialsHelp) this.serialsHelp.textContent = 'Serial tidak ditemukan. Gunakan jumlah manual jika produk tanpa serial.';
+                    const product = this.selectedProduct();
+                    this.applyQtyModeForProduct(product);
+                    const available = Number(product?.available_qty ?? product?.stock_quantity ?? 0);
+                    if (this.serialsHelp) {
+                        this.serialsHelp.textContent = available > 0
+                            ? `Produk tanpa serial. Isi jumlah (maks ${available} stok di lokasi asal).`
+                            : 'Tidak ada serial/stok tersedia di lokasi asal.';
+                    }
                     this.updateQtyFromSelection();
                     return;
                 }
                 if (this.serialsHelp) {
                     let extra = meta.truncated ? ` (${this.currentSerials.length} dari ${meta.total_available})` : '';
                     this.serialsHelp.textContent = `Centang serial yang akan dipindahkan.${extra}`;
+                }
+                if (this.qtyEl) {
+                    this.qtyEl.setAttribute('readonly', 'readonly');
+                    this.qtyEl.removeAttribute('max');
+                    this.qtyEl.placeholder = 'Otomatis dari serial';
                 }
                 const frag = document.createDocumentFragment();
                 const namePrefix = `items[${this.index}][serial_numbers][]`;
@@ -649,7 +685,7 @@
                 `<div data-field="product_list" class="max-h-48 overflow-auto py-1"></div>` +
                 `<div data-field="product_empty" class="hidden px-3 py-4 text-sm text-slate-500 text-center">Tidak ada produk.</div>` +
                 `</div></div>` +
-                `<p class="text-xs text-emerald-600 mt-0.5">Angka dalam kurung = stok unit di lokasi asal.</p></div>` +
+                `<p class="text-xs text-emerald-600 mt-0.5">Angka dalam kurung = stok tersedia di lokasi asal (unit serial atau qty aksesori).</p></div>` +
                 `<div class="mb-3">` +
                 `<label class="block text-xs font-medium text-slate-700 mb-0.5">Nomor Serial</label>` +
                 `<p data-field="serials_help" class="text-xs text-gray-500">Pilih produk & lokasi asal untuk menampilkan serial.</p>` +
