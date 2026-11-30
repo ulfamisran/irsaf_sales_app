@@ -68,10 +68,6 @@ class StockMutationService
             );
         }
 
-        if ($biayaDistribusiPerUnit > 0) {
-            throw new InvalidArgumentException(__('Distribusi dengan biaya hanya untuk produk berserial. Pilih nomor serial.'));
-        }
-
         if ($quantity <= 0) {
             throw new InvalidArgumentException(__('Quantity must be positive.'));
         }
@@ -82,6 +78,7 @@ class StockMutationService
 
         $this->validateLocation($fromLocationType, $fromLocationId);
         $this->validateLocation($toLocationType, $toLocationId);
+        $biayaDistribusiPerUnit = round((float) $biayaDistribusiPerUnit, 2);
 
         return DB::transaction(function () use (
             $product,
@@ -93,9 +90,11 @@ class StockMutationService
             $mutationDate,
             $notes,
             $userId,
-            $serialNumbers,
+            $biayaDistribusiPerUnit,
+            $distributionPayments,
             $invoiceNumber,
-            $distributionId
+            $distributionId,
+            $affectsHpp
         ) {
             // Ada unit siap distribusi (in_stock) → wajib pilih serial, jangan kurangi qty saja.
             $hasSelectableUnitsAtFrom = ProductUnit::where('product_id', $product->id)
@@ -134,7 +133,7 @@ class StockMutationService
             $fromStock->decrement('quantity', $quantity);
             $toStock->increment('quantity', $quantity);
 
-            return StockMutation::create([
+            $stockMutation = StockMutation::create([
                 'distribution_id' => $distributionId,
                 'invoice_number' => $invoiceNumber ?? $this->generateDistributionInvoiceNumber(),
                 'product_id' => $product->id,
@@ -143,13 +142,32 @@ class StockMutationService
                 'to_location_type' => $toLocationType,
                 'to_location_id' => $toLocationId,
                 'quantity' => $quantity,
-                'biaya_distribusi_per_unit' => 0,
+                'biaya_distribusi_per_unit' => $biayaDistribusiPerUnit,
+                'affects_hpp' => $affectsHpp,
+                'hpp_per_unit' => 0,
                 'distribution_payment_method_id' => null,
                 'mutation_date' => $mutationDate,
                 'notes' => $notes,
                 'serial_numbers' => null,
                 'user_id' => $userId,
             ]);
+
+            $this->postDistributionIncomeAndDebt(
+                $stockMutation,
+                $product,
+                $fromLocationType,
+                $fromLocationId,
+                $toLocationType,
+                $toLocationId,
+                $quantity,
+                $biayaDistribusiPerUnit,
+                $distributionPayments,
+                $mutationDate,
+                $userId,
+                null
+            );
+
+            return $stockMutation;
         });
     }
 
@@ -687,99 +705,133 @@ class StockMutationService
                 'user_id' => $userId,
             ]);
 
-            $fromBranchId = $fromLocationType === Stock::LOCATION_BRANCH ? $fromLocationId : null;
-            $fromWarehouseId = $fromLocationType === Stock::LOCATION_WAREHOUSE ? $fromLocationId : null;
-            $toBranchId = $toLocationType === Stock::LOCATION_BRANCH ? $toLocationId : null;
-            $toWarehouseId = $toLocationType === Stock::LOCATION_WAREHOUSE ? $toLocationId : null;
-
-            if ($biayaDistribusiPerUnit > 0 && ! empty($distributionPayments)) {
-                $incomeCategory = IncomeCategory::firstOrCreate(
-                    ['code' => 'DIST-BRG'],
-                    [
-                        'name' => 'Distribusi Barang',
-                        'description' => 'Pemasukan dari biaya distribusi barang antar lokasi',
-                        'is_active' => true,
-                    ]
-                );
-                foreach ($distributionPayments as $payment) {
-                    $pmId = (int) ($payment['payment_method_id'] ?? 0);
-                    $amount = round((float) ($payment['amount'] ?? 0), 2);
-                    if ($pmId <= 0 || $amount <= 0) {
-                        continue;
-                    }
-                    $pm = \App\Models\PaymentMethod::find($pmId);
-                    if ($pm) {
-                        $pmBranch = (int) ($pm->branch_id ?? 0);
-                        $pmWarehouse = (int) ($pm->warehouse_id ?? 0);
-                        $validPm = ($fromLocationType === Stock::LOCATION_BRANCH && $pmBranch === $fromLocationId)
-                            || ($fromLocationType === Stock::LOCATION_WAREHOUSE && $pmWarehouse === $fromLocationId);
-                        if (! $validPm) {
-                            throw new InvalidArgumentException(__('Metode pembayaran harus dari lokasi asal.'));
-                        }
-                    }
-                    $pmLabel = $pm?->display_label ?? __('Pembayaran');
-                    CashFlow::create([
-                        'branch_id' => $fromBranchId,
-                        'warehouse_id' => $fromWarehouseId,
-                        'type' => CashFlow::TYPE_IN,
-                        'amount' => $amount,
-                        'description' => __('Distribusi Barang') . ' #' . $stockMutation->id . ' - ' . $pmLabel,
-                        'reference_type' => CashFlow::REFERENCE_DISTRIBUTION,
-                        'reference_id' => $stockMutation->id,
-                        'income_category_id' => $incomeCategory->id,
-                        'payment_method_id' => $pmId,
-                        'transaction_date' => $mutationDate,
-                        'user_id' => $userId,
-                    ]);
-                }
-            }
-
-            // Utang pembelian internal di lokasi tujuan = jumlah unit × biaya per unit yang ditulis.
-            // Flag Mempengaruhi HPP tidak mengubah utang ini. Total biaya 0 tidak membuat dokumen utang.
-            $totalBiayaDistribusi = round($quantity * $biayaDistribusiPerUnit, 2);
-            if ($biayaDistribusiPerUnit > 0 && $totalBiayaDistribusi > 0) {
-                $distributor = Distributor::firstOrCreate(
-                    ['name' => 'Distribusi Internal'],
-                    [
-                        'placement_type' => Distributor::PLACEMENT_SEMUA,
-                        'branch_id' => null,
-                        'warehouse_id' => null,
-                        'address' => null,
-                        'phone' => null,
-                    ]
-                );
-                $invoiceNumber = 'DST-' . date('Ymd') . '-' . str_pad((string) $stockMutation->id, 4, '0', STR_PAD_LEFT);
-                $purchase = Purchase::create([
-                    'invoice_number' => $invoiceNumber,
-                    'jenis_pembelian' => Purchase::JENIS_DISTRIBUSI_UNIT,
-                    'distributor_id' => $distributor->id,
-                    'location_type' => $toLocationType,
-                    'warehouse_id' => $toWarehouseId,
-                    'branch_id' => $toBranchId,
-                    'purchase_date' => $mutationDate,
-                    'total' => $totalBiayaDistribusi,
-                    'total_paid' => 0,
-                    'description' => __('Pembelian dari distribusi') . ' #' . $stockMutation->id,
-                    'termin' => null,
-                    'due_date' => null,
-                    'user_id' => $userId,
-                    'stock_mutation_id' => $stockMutation->id,
-                ]);
-                PurchaseDetail::create([
-                    'purchase_id' => $purchase->id,
-                    'product_id' => $product->id,
-                    'quantity' => $quantity,
-                    'unit_price' => $biayaDistribusiPerUnit,
-                    'subtotal' => $totalBiayaDistribusi,
-                    'serial_numbers' => implode("\n", $serialNumbers),
-                ]);
-            }
+            $this->postDistributionIncomeAndDebt(
+                $stockMutation,
+                $product,
+                $fromLocationType,
+                $fromLocationId,
+                $toLocationType,
+                $toLocationId,
+                $quantity,
+                $biayaDistribusiPerUnit,
+                $distributionPayments,
+                $mutationDate,
+                $userId,
+                implode("\n", $serialNumbers)
+            );
 
             $this->recalculateStockQuantity($product->id, $fromLocationType, $fromLocationId);
             $this->recalculateStockQuantity($product->id, $toLocationType, $toLocationId);
 
             return $stockMutation;
         });
+    }
+
+    /**
+     * Catat pemasukan biaya distribusi (jika ada pembayaran) dan utang internal di tujuan.
+     * Total utang = qty × biaya satuan. Biaya 0 tidak membuat dokumen utang.
+     *
+     * @param  array<int, array{payment_method_id?: int, amount?: float|int|string}>  $distributionPayments
+     */
+    private function postDistributionIncomeAndDebt(
+        StockMutation $stockMutation,
+        Product $product,
+        string $fromLocationType,
+        int $fromLocationId,
+        string $toLocationType,
+        int $toLocationId,
+        int $quantity,
+        float $biayaDistribusiPerUnit,
+        array $distributionPayments,
+        string $mutationDate,
+        ?int $userId,
+        ?string $serialNumbersText
+    ): void {
+        $fromBranchId = $fromLocationType === Stock::LOCATION_BRANCH ? $fromLocationId : null;
+        $fromWarehouseId = $fromLocationType === Stock::LOCATION_WAREHOUSE ? $fromLocationId : null;
+        $toBranchId = $toLocationType === Stock::LOCATION_BRANCH ? $toLocationId : null;
+        $toWarehouseId = $toLocationType === Stock::LOCATION_WAREHOUSE ? $toLocationId : null;
+
+        if ($biayaDistribusiPerUnit > 0 && ! empty($distributionPayments)) {
+            $incomeCategory = IncomeCategory::firstOrCreate(
+                ['code' => 'DIST-BRG'],
+                [
+                    'name' => 'Distribusi Barang',
+                    'description' => 'Pemasukan dari biaya distribusi barang antar lokasi',
+                    'is_active' => true,
+                ]
+            );
+            foreach ($distributionPayments as $payment) {
+                $pmId = (int) ($payment['payment_method_id'] ?? 0);
+                $amount = round((float) ($payment['amount'] ?? 0), 2);
+                if ($pmId <= 0 || $amount <= 0) {
+                    continue;
+                }
+                $pm = \App\Models\PaymentMethod::find($pmId);
+                if ($pm) {
+                    $pmBranch = (int) ($pm->branch_id ?? 0);
+                    $pmWarehouse = (int) ($pm->warehouse_id ?? 0);
+                    $validPm = ($fromLocationType === Stock::LOCATION_BRANCH && $pmBranch === $fromLocationId)
+                        || ($fromLocationType === Stock::LOCATION_WAREHOUSE && $pmWarehouse === $fromLocationId);
+                    if (! $validPm) {
+                        throw new InvalidArgumentException(__('Metode pembayaran harus dari lokasi asal.'));
+                    }
+                }
+                $pmLabel = $pm?->display_label ?? __('Pembayaran');
+                CashFlow::create([
+                    'branch_id' => $fromBranchId,
+                    'warehouse_id' => $fromWarehouseId,
+                    'type' => CashFlow::TYPE_IN,
+                    'amount' => $amount,
+                    'description' => __('Distribusi Barang').' #'.$stockMutation->id.' - '.$pmLabel,
+                    'reference_type' => CashFlow::REFERENCE_DISTRIBUTION,
+                    'reference_id' => $stockMutation->id,
+                    'income_category_id' => $incomeCategory->id,
+                    'payment_method_id' => $pmId,
+                    'transaction_date' => $mutationDate,
+                    'user_id' => $userId,
+                ]);
+            }
+        }
+
+        $totalBiayaDistribusi = round($quantity * $biayaDistribusiPerUnit, 2);
+        if ($biayaDistribusiPerUnit > 0 && $totalBiayaDistribusi > 0) {
+            $distributor = Distributor::firstOrCreate(
+                ['name' => 'Distribusi Internal'],
+                [
+                    'placement_type' => Distributor::PLACEMENT_SEMUA,
+                    'branch_id' => null,
+                    'warehouse_id' => null,
+                    'address' => null,
+                    'phone' => null,
+                ]
+            );
+            $invoiceNumber = 'DST-'.date('Ymd').'-'.str_pad((string) $stockMutation->id, 4, '0', STR_PAD_LEFT);
+            $purchase = Purchase::create([
+                'invoice_number' => $invoiceNumber,
+                'jenis_pembelian' => Purchase::JENIS_DISTRIBUSI_UNIT,
+                'distributor_id' => $distributor->id,
+                'location_type' => $toLocationType,
+                'warehouse_id' => $toWarehouseId,
+                'branch_id' => $toBranchId,
+                'purchase_date' => $mutationDate,
+                'total' => $totalBiayaDistribusi,
+                'total_paid' => 0,
+                'description' => __('Pembelian dari distribusi').' #'.$stockMutation->id,
+                'termin' => null,
+                'due_date' => null,
+                'user_id' => $userId,
+                'stock_mutation_id' => $stockMutation->id,
+            ]);
+            PurchaseDetail::create([
+                'purchase_id' => $purchase->id,
+                'product_id' => $product->id,
+                'quantity' => $quantity,
+                'unit_price' => $biayaDistribusiPerUnit,
+                'subtotal' => $totalBiayaDistribusi,
+                'serial_numbers' => $serialNumbersText,
+            ]);
+        }
     }
 
     /**

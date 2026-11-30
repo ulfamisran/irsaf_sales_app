@@ -102,19 +102,21 @@ class Distribution extends Model
 
     public function fromLocationName(): string
     {
-        if ($this->from_location_type === Stock::LOCATION_WAREHOUSE) {
-            return Warehouse::find($this->from_location_id)?->name ?? '#' . $this->from_location_id;
-        }
-
-        return Branch::find($this->from_location_id)?->name ?? '#' . $this->from_location_id;
+        return $this->locationDisplayName((string) $this->from_location_type, (int) $this->from_location_id);
     }
 
     public function toLocationName(): string
     {
-        if ($this->to_location_type === Stock::LOCATION_WAREHOUSE) {
-            return Warehouse::find($this->to_location_id)?->name ?? '#' . $this->to_location_id;
+        return $this->locationDisplayName((string) $this->to_location_type, (int) $this->to_location_id);
+    }
+
+    private function locationDisplayName(string $locationType, int $locationId): string
+    {
+        $type = strtolower(trim($locationType));
+        if ($type === Stock::LOCATION_WAREHOUSE || $type === 'gudang') {
+            return Warehouse::find($locationId)?->name ?? '#'.$locationId;
         }
 
-        return Branch::find($this->to_location_id)?->name ?? '#' . $this->to_location_id;
+        return Branch::find($locationId)?->name ?? '#'.$locationId;
     }
 }

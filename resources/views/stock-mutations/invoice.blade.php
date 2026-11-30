@@ -272,19 +272,19 @@
         }
         $terbilang = trim(irsaf_terbilang_dist((int) round($totalBiaya)));
 
-        $fromLabel = $distribution->from_location_type === \App\Models\Stock::LOCATION_WAREHOUSE ? __('Gudang') : __('Cabang');
-        $toLabel = $distribution->to_location_type === \App\Models\Stock::LOCATION_WAREHOUSE ? __('Gudang') : __('Cabang');
+        $fromType = strtolower(trim((string) $distribution->from_location_type));
+        $toType = strtolower(trim((string) $distribution->to_location_type));
+        $fromIsWarehouse = $fromType === \App\Models\Stock::LOCATION_WAREHOUSE || $fromType === 'gudang';
+        $toIsWarehouse = $toType === \App\Models\Stock::LOCATION_WAREHOUSE || $toType === 'gudang';
+        $fromLabel = $fromIsWarehouse ? __('Gudang') : __('Cabang');
+        $toLabel = $toIsWarehouse ? __('Gudang') : __('Cabang');
         $fromName = $fromLocation?->name ?? ('#' . $distribution->from_location_id);
         $toName = $toLocation?->name ?? ('#' . $distribution->to_location_id);
 
-        $companyName = config('app.name', 'IRSAF');
-        $companyAddress = null;
-        $companyPhone = null;
-        if ($fromLocation) {
-            $companyName = $fromLocation->name;
-            $companyAddress = $fromLocation->address ?? null;
-            $companyPhone = $fromLocation->phone ?? null;
-        }
+        // Header perusahaan mengikuti lokasi asal, dengan jenis lokasi (gudang/cabang).
+        $companyName = $fromLocation?->name ?? config('app.name', 'IRSAF');
+        $companyAddress = $fromLocation?->address ?? null;
+        $companyPhone = $fromLocation?->phone ?? null;
 
         $logoPath = public_path('images/logo.png');
         $fallbackLogoPath = public_path('images/invoice-logo.png');

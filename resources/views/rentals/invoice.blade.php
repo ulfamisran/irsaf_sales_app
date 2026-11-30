@@ -188,11 +188,19 @@
                         @endif
                     </div>
                     <div>
-                        <div class="inv-co-name">{{ $rental->branch?->name ?? config('app.name', 'IRSAF') }}</div>
-                        @if ($rental->branch?->address)
-                            <div class="inv-co-line">{{ $rental->branch->address }}</div>
+                        @if (($rental->location_type ?? 'branch') === 'warehouse' || $rental->warehouse_id)
+                            <div class="inv-co-name">{{ $rental->warehouse?->name ?? config('app.name', 'IRSAF') }}</div>
+                            @if ($rental->warehouse?->address)
+                                <div class="inv-co-line">{{ $rental->warehouse->address }}</div>
+                            @endif
+                            <div class="inv-co-line">{{ __('Telepon') }}: {{ $rental->warehouse?->phone ?? '-' }}</div>
+                        @else
+                            <div class="inv-co-name">{{ $rental->branch?->name ?? config('app.name', 'IRSAF') }}</div>
+                            @if ($rental->branch?->address)
+                                <div class="inv-co-line">{{ $rental->branch->address }}</div>
+                            @endif
+                            <div class="inv-co-line">{{ __('Telepon') }}: {{ $rental->branch?->phone ?? '-' }}</div>
                         @endif
-                        <div class="inv-co-line">{{ __('Telepon') }}: {{ $rental->branch?->phone ?? '-' }}</div>
                     </div>
                 </div>
 

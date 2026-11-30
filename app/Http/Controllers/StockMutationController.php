@@ -729,12 +729,14 @@ class StockMutationController extends Controller
     {
         $distribution->load(['details.product', 'payments.paymentMethod', 'user', 'cancelUser', 'proofs']);
 
-        $fromLocation = $distribution->from_location_type === Stock::LOCATION_WAREHOUSE
-            ? Warehouse::find($distribution->from_location_id)
-            : Branch::find($distribution->from_location_id);
-        $toLocation = $distribution->to_location_type === Stock::LOCATION_WAREHOUSE
-            ? Warehouse::find($distribution->to_location_id)
-            : Branch::find($distribution->to_location_id);
+        $fromLocation = $this->resolveDistributionLocation(
+            (string) $distribution->from_location_type,
+            (int) $distribution->from_location_id
+        );
+        $toLocation = $this->resolveDistributionLocation(
+            (string) $distribution->to_location_type,
+            (int) $distribution->to_location_id
+        );
 
         $totalBiaya = (float) $distribution->total;
         $totalPaid = (float) $distribution->total_paid;
@@ -748,6 +750,16 @@ class StockMutationController extends Controller
             'totalPaid' => $totalPaid,
             'isLunas' => $isLunas,
         ];
+    }
+
+    private function resolveDistributionLocation(string $locationType, int $locationId): Branch|Warehouse|null
+    {
+        $type = strtolower(trim($locationType));
+        if ($type === Stock::LOCATION_WAREHOUSE || $type === 'gudang') {
+            return Warehouse::find($locationId);
+        }
+
+        return Branch::find($locationId);
     }
 
     public function proofs(Distribution $distribution): View
@@ -795,12 +807,14 @@ class StockMutationController extends Controller
             ->orderBy('nama_bank')
             ->get(['id', 'jenis_pembayaran', 'nama_bank', 'atas_nama_bank', 'no_rekening']);
 
-        $fromLocation = $distribution->from_location_type === Stock::LOCATION_WAREHOUSE
-            ? Warehouse::find($distribution->from_location_id)
-            : Branch::find($distribution->from_location_id);
-        $toLocation = $distribution->to_location_type === Stock::LOCATION_WAREHOUSE
-            ? Warehouse::find($distribution->to_location_id)
-            : Branch::find($distribution->to_location_id);
+        $fromLocation = $this->resolveDistributionLocation(
+            (string) $distribution->from_location_type,
+            (int) $distribution->from_location_id
+        );
+        $toLocation = $this->resolveDistributionLocation(
+            (string) $distribution->to_location_type,
+            (int) $distribution->to_location_id
+        );
 
         return view('stock-mutations.add-payment', compact(
             'distribution',
@@ -1297,12 +1311,6 @@ class StockMutationController extends Controller
                 if ($hasSelectableUnits && empty($serialNumbers)) {
                     throw new \InvalidArgumentException(
                         __('Produk :sku memiliki serial di lokasi asal. Pilih nomor serial.', ['sku' => $product->sku ?? $product->id])
-                    );
-                }
-
-                if ($biayaDistribusi > 0 && empty($serialNumbers)) {
-                    throw new \InvalidArgumentException(
-                        __('Distribusi dengan biaya wajib menggunakan nomor serial untuk produk: ') . ($product->sku ?? $product->id)
                     );
                 }
 

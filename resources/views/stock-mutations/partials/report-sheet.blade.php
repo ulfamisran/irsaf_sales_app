@@ -1,18 +1,26 @@
 @php
     $money = fn (mixed $amount): string => 'Rp '.number_format((float) $amount, 0, ',', '.');
-    $place = function (?string $type, ?string $name, mixed $id): string {
-        $kind = $type === \App\Models\Stock::LOCATION_WAREHOUSE ? __('Gudang') : __('Cabang');
+    $resolveLoc = function (?string $type, mixed $id): array {
+        $normalized = strtolower(trim((string) $type));
+        $isWarehouse = $normalized === \App\Models\Stock::LOCATION_WAREHOUSE || $normalized === 'gudang';
+        $name = $isWarehouse
+            ? (\App\Models\Warehouse::find($id)?->name)
+            : (\App\Models\Branch::find($id)?->name);
 
-        return trim($kind.' '.($name ?: '#'.$id));
+        return [
+            'kind' => $isWarehouse ? __('Gudang') : __('Cabang'),
+            'name' => $name,
+        ];
     };
-    $fromName = $distribution->from_location_type === \App\Models\Stock::LOCATION_WAREHOUSE
-        ? (\App\Models\Warehouse::find($distribution->from_location_id)?->name)
-        : (\App\Models\Branch::find($distribution->from_location_id)?->name);
-    $toName = $distribution->to_location_type === \App\Models\Stock::LOCATION_WAREHOUSE
-        ? (\App\Models\Warehouse::find($distribution->to_location_id)?->name)
-        : (\App\Models\Branch::find($distribution->to_location_id)?->name);
-    $fromText = $place($distribution->from_location_type, $fromName, $distribution->from_location_id);
-    $toText = $place($distribution->to_location_type, $toName, $distribution->to_location_id);
+    $place = function (array $loc, mixed $id): string {
+        return trim($loc['kind'].' '.($loc['name'] ?: '#'.$id));
+    };
+    $fromLoc = $resolveLoc($distribution->from_location_type, $distribution->from_location_id);
+    $toLoc = $resolveLoc($distribution->to_location_type, $distribution->to_location_id);
+    $fromName = $fromLoc['name'];
+    $toName = $toLoc['name'];
+    $fromText = $place($fromLoc, $distribution->from_location_id);
+    $toText = $place($toLoc, $distribution->to_location_id);
     $moveText = $fromText.' → '.$toText;
     $total = (float) $distribution->total;
     $paid = (float) $distribution->total_paid;

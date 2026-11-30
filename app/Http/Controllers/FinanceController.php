@@ -224,23 +224,8 @@ class FinanceController extends Controller
 
         $totalDistributionIncome = (float) $incomeDistributionQuery->sum('amount');
 
-        // HPP Distribusi: dari data distribution_details via distributions
-        $distributionHppQuery = DB::table('distribution_details')
-            ->join('distributions', 'distribution_details.distribution_id', '=', 'distributions.id')
-            ->where('distribution_details.biaya_distribusi_per_unit', '>', 0)
-            ->where('distributions.status', '!=', 'cancelled')
-            ->whereBetween('distributions.distribution_date', [$dateFrom->toDateString(), $dateTo->toDateString()]);
-
-        if ($branchId) {
-            $distributionHppQuery->where('distributions.from_location_type', Stock::LOCATION_BRANCH)
-                ->where('distributions.from_location_id', $branchId);
-        }
-        if ($warehouseId) {
-            $distributionHppQuery->where('distributions.from_location_type', Stock::LOCATION_WAREHOUSE)
-                ->where('distributions.from_location_id', $warehouseId);
-        }
-
-        $totalDistributionHpp = (float) $distributionHppQuery->selectRaw('COALESCE(SUM(distribution_details.hpp_per_unit * distribution_details.quantity), 0) as total')->value('total');
+        // Khusus laba rugi distribusi: HPP dianggap 0, laba = pendapatan distribusi.
+        $totalDistributionHpp = 0.0;
         $totalDistributionProfit = $totalDistributionIncome - $totalDistributionHpp;
 
         // Pemasukan Lainnya (exclude distribusi): filter tanggal
@@ -1379,16 +1364,8 @@ class FinanceController extends Controller
                 ->when(! $isBranch, fn ($q) => $q->where('warehouse_id', $warehouseId))
                 ->sum('amount');
 
-            $distributionHpp = (float) DB::table('distribution_details')
-                ->join('distributions', 'distribution_details.distribution_id', '=', 'distributions.id')
-                ->where('distribution_details.biaya_distribusi_per_unit', '>', 0)
-                ->where('distributions.status', '!=', 'cancelled')
-                ->whereBetween('distributions.distribution_date', [$dateFromStr, $dateToStr])
-                ->when($isBranch, fn ($q) => $q->where('distributions.from_location_type', Stock::LOCATION_BRANCH)->where('distributions.from_location_id', $branchId))
-                ->when(! $isBranch, fn ($q) => $q->where('distributions.from_location_type', Stock::LOCATION_WAREHOUSE)->where('distributions.from_location_id', $warehouseId))
-                ->selectRaw('COALESCE(SUM(distribution_details.hpp_per_unit * distribution_details.quantity), 0) as total')
-                ->value('total');
-            $totalPemasukan += ($cfIn - $distributionHpp);
+            // Khusus distribusi di laba rugi: HPP = 0 (tidak mengurangi pendapatan distribusi).
+            $totalPemasukan += $cfIn;
 
             $totalPengeluaran = (float) CashFlow::query()
                 ->where('type', CashFlow::TYPE_OUT)

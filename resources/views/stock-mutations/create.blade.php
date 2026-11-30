@@ -97,7 +97,7 @@
                             {{-- Grand Total + Payments --}}
                             <div class="rounded-lg border border-slate-200 bg-slate-50/50 p-4">
                                 <h4 class="text-sm font-semibold text-slate-800 mb-1">{{ __('Biaya Distribusi') }}</h4>
-                                <p class="text-xs text-slate-500 mb-4">{{ __('Total biaya distribusi dari semua produk. Di lokasi tujuan terbentuk utang pembelian internal sebesar biaya ini, dan utang itu belum lunas kecuali dibayar saat distribusi. Jika total biaya 0, dokumen utang tidak dibuat. Centang Mempengaruhi HPP bila biaya ini menambah HPP unit. Wajib pakai nomor serial jika ada biaya.') }}</p>
+                                <p class="text-xs text-slate-500 mb-4">{{ __('Total biaya distribusi = jumlah × biaya per satuan. Di lokasi tujuan terbentuk utang pembelian internal sebesar total itu (belum lunas kecuali dibayar saat distribusi). Jika total 0, dokumen utang tidak dibuat. Centang Mempengaruhi HPP bila biaya menambah HPP unit berserial.') }}</p>
                                 <div class="rounded-md bg-white border border-slate-200 p-3 mb-4">
                                     <div class="text-xs text-slate-500">{{ __('Grand Total Biaya Distribusi') }}</div>
                                     <div id="grand_total_text" class="text-lg font-semibold text-emerald-700">Rp 0</div>
