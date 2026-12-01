@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
 use App\Models\LoginLog;
 use App\Services\UserActivityLogger;
+use App\Services\UserPublicIpAccess;
 use App\Support\ClientIp;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -26,7 +27,7 @@ class AuthenticatedSessionController extends Controller
     /**
      * Handle an incoming authentication request.
      */
-    public function store(LoginRequest $request, UserActivityLogger $activity): RedirectResponse
+    public function store(LoginRequest $request, UserActivityLogger $activity, UserPublicIpAccess $ipAccess): RedirectResponse
     {
         try {
             $request->authenticate();
@@ -35,17 +36,32 @@ class AuthenticatedSessionController extends Controller
             throw $e;
         }
 
+        $user = $request->user();
+        $ip = ClientIp::resolve($request);
+        if ($user && ! $ipAccess->allows($user, $ip)) {
+            $activity->loginFailed($request);
+            Auth::guard('web')->logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+
+            throw ValidationException::withMessages([
+                'email' => __('Login ditolak. Perangkat/IP ini tidak terdaftar. IP publik saat ini: :ip', [
+                    'ip' => $ip ?: __('tidak dikenali'),
+                ]),
+            ]);
+        }
+
         $request->session()->regenerate();
 
         $agent = trim((string) $request->userAgent());
         LoginLog::create([
-            'user_id' => $request->user()?->id,
-            'ip_publik' => ClientIp::resolve($request),
+            'user_id' => $user?->id,
+            'ip_publik' => $ip,
             'user_agent' => $agent !== '' ? mb_substr($agent, 0, 500) : null,
             'logged_in_at' => now(),
         ]);
-        if ($request->user()) {
-            $activity->login($request, $request->user());
+        if ($user) {
+            $activity->login($request, $user);
         }
 
         return redirect()->intended(route('dashboard', absolute: false));
