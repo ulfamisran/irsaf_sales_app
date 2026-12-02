@@ -153,7 +153,7 @@
                 <div class="p-6">
                     <h3 class="text-lg font-semibold text-slate-800">{{ __('Akses IP Publik') }}</h3>
                     <p class="mt-1 text-sm text-slate-500">
-                        {{ __('User hanya dapat login dan mencatat transaksi dari IP publik yang terdaftar. Isi * jika user boleh memakai perangkat apa pun. Satu user dapat memiliki lebih dari satu IP.') }}
+                        {{ __('User hanya dapat login dan mencatat transaksi dari IP publik yang terdaftar. Isi * jika user boleh memakai perangkat apa pun. Satu user dapat memiliki lebih dari satu IP. Selain Super Admin, user yang masih bertanda * diminta mengunci laptop operasional saat login. Jika disetujui, IP perangkat itu didaftarkan dan tanda * dinonaktifkan.') }}
                     </p>
 
                     @if (session('success'))

@@ -14,6 +14,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->trustProxies(at: '*');
         $middleware->prepend(\App\Http\Middleware\TreatHeadAsGet::class);
         $middleware->appendToGroup('web', \App\Http\Middleware\LogUserActivity::class);
+        $middleware->appendToGroup('web', \App\Http\Middleware\EnsureOperationalDeviceRegistered::class);
 
         $middleware->alias([
             'role' => \App\Http\Middleware\CheckRole::class,

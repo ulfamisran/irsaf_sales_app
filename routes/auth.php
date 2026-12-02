@@ -5,6 +5,7 @@ use App\Http\Controllers\Auth\ConfirmablePasswordController;
 use App\Http\Controllers\Auth\EmailVerificationNotificationController;
 use App\Http\Controllers\Auth\EmailVerificationPromptController;
 use App\Http\Controllers\Auth\NewPasswordController;
+use App\Http\Controllers\Auth\OperationalDeviceController;
 use App\Http\Controllers\Auth\PasswordResetLinkController;
 use App\Http\Controllers\Auth\RegisteredUserController;
 use App\Http\Controllers\Auth\VerifyEmailController;
@@ -53,4 +54,13 @@ Route::middleware('auth')->group(function () {
 
     Route::post('logout', [AuthenticatedSessionController::class, 'destroy'])
         ->name('logout');
+
+    Route::get('registrasi-perangkat', [OperationalDeviceController::class, 'create'])
+        ->name('device-registration.create');
+    Route::post('registrasi-perangkat/iya', [OperationalDeviceController::class, 'confirm'])
+        ->name('device-registration.confirm');
+    Route::post('registrasi-perangkat', [OperationalDeviceController::class, 'store'])
+        ->name('device-registration.store');
+    Route::post('registrasi-perangkat/tidak', [OperationalDeviceController::class, 'decline'])
+        ->name('device-registration.decline');
 });

@@ -239,6 +239,15 @@ class User extends Authenticatable
         return $extra > 0 ? $shown.' +'.$extra : $shown;
     }
 
+    public function mustRegisterOperationalDevice(): bool
+    {
+        if ($this->isStrictSuperAdmin()) {
+            return false;
+        }
+
+        return $this->publicIps()->where('ip_address', UserPublicIp::ANY)->exists();
+    }
+
     protected static function booted(): void
     {
         static::created(function (User $user): void {

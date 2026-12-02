@@ -41,14 +41,18 @@ class AuthenticatedSessionController extends Controller
         if ($user && ! $ipAccess->allows($user, $ip)) {
             $activity->loginFailed($request);
             Auth::guard('web')->logout();
+
+            $message = __('Login ditolak. Perangkat/IP ini tidak terdaftar. IP publik saat ini: :ip', [
+                'ip' => $ip ?: __('tidak dikenali'),
+            ]);
+
             $request->session()->invalidate();
             $request->session()->regenerateToken();
 
-            throw ValidationException::withMessages([
-                'email' => __('Login ditolak. Perangkat/IP ini tidak terdaftar. IP publik saat ini: :ip', [
-                    'ip' => $ip ?: __('tidak dikenali'),
-                ]),
-            ]);
+            return redirect()
+                ->route('login')
+                ->withInput($request->only('email'))
+                ->withErrors(['email' => $message]);
         }
 
         $request->session()->regenerate();
@@ -62,6 +66,10 @@ class AuthenticatedSessionController extends Controller
         ]);
         if ($user) {
             $activity->login($request, $user);
+        }
+
+        if ($user?->mustRegisterOperationalDevice()) {
+            return redirect()->route('device-registration.create');
         }
 
         return redirect()->intended(route('dashboard', absolute: false));

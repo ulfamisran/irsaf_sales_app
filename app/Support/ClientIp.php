@@ -35,6 +35,13 @@ class ClientIp
         return $direct;
     }
 
+    public static function publicAddress(?Request $request = null): ?string
+    {
+        $ip = self::resolve($request);
+
+        return self::isPublic($ip) ? $ip : null;
+    }
+
     private static function normalize(?string $ip): ?string
     {
         $ip = trim((string) $ip);
