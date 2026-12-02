@@ -41,6 +41,17 @@
 
                     <!-- Notifications + user -->
                     <div class="flex items-center gap-3 sm:gap-4 shrink-0 pl-1" style="overflow: visible;">
+                        @php
+                            $deviceRequestPending = (Auth::user()?->isStrictSuperAdmin() && \Illuminate\Support\Facades\Route::has('device-requests.index'))
+                                ? \App\Models\DeviceRegistrationRequest::pendingCount()
+                                : 0;
+                        @endphp
+                        @if ($deviceRequestPending > 0)
+                            <a href="{{ route('device-requests.index') }}" class="relative inline-flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-100">
+                                {{ __('Perangkat') }}
+                                <span style="min-width:18px; height:18px; padding:0 5px; border-radius:999px; background:#ef4444; color:#fff; font-size:10px; font-weight:700; line-height:18px; text-align:center;">{{ $deviceRequestPending > 99 ? '99+' : $deviceRequestPending }}</span>
+                            </a>
+                        @endif
                         <x-authorization-bell />
                         <x-dropdown align="right" width="48">
                             <x-slot name="trigger">

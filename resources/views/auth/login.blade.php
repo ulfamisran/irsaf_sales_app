@@ -10,6 +10,17 @@
         </div>
     @endif
 
+    @if (session('second_device_note'))
+        <p class="mb-4 text-center text-xs text-gray-400">{{ session('second_device_note') }}</p>
+    @endif
+    @if (session('second_device_url'))
+        <p class="mb-4 text-center">
+            <a href="{{ session('second_device_url') }}" class="text-xs text-gray-400 hover:text-gray-500">
+                {{ session('second_device_label', __('Ajukan registrasi perangkat kedua')) }}
+            </a>
+        </p>
+    @endif
+
     <form method="POST" action="{{ route('login') }}">
         @csrf
 

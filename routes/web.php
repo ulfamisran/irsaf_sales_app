@@ -29,6 +29,7 @@ use App\Http\Controllers\StockMonitoringController;
 use App\Http\Controllers\StockInOutController;
 use App\Http\Controllers\MovementHistoryController;
 use App\Http\Controllers\StockUnitController;
+use App\Http\Controllers\DeviceRegistrationRequestController;
 use App\Http\Controllers\UserManagementController;
 use App\Http\Controllers\WarehouseController;
 use App\Http\Controllers\AdminTransactionUpdateController;
@@ -152,6 +153,10 @@ Route::middleware(['auth'])->group(function () {
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
     Route::put('/password', [\App\Http\Controllers\Auth\PasswordController::class, 'update'])->name('password.update');
+
+    Route::get('permintaan-perangkat', [DeviceRegistrationRequestController::class, 'index'])->name('device-requests.index');
+    Route::post('permintaan-perangkat/{deviceRegistrationRequest}/setujui', [DeviceRegistrationRequestController::class, 'approve'])->name('device-requests.approve');
+    Route::post('permintaan-perangkat/{deviceRegistrationRequest}/tolak', [DeviceRegistrationRequestController::class, 'reject'])->name('device-requests.reject');
 });
 
 Route::middleware(['auth', 'module.access', 'public.ip'])->group(function () {

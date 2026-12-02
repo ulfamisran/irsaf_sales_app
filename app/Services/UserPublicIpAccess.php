@@ -8,6 +8,24 @@ use Illuminate\Validation\ValidationException;
 
 class UserPublicIpAccess
 {
+    public const MAX_DEVICES = 3;
+
+    public function deviceCount(User $user): int
+    {
+        return $user->publicIps()->where('ip_address', '!=', UserPublicIp::ANY)->count();
+    }
+
+    public function sameAddress(?string $left, ?string $right): bool
+    {
+        $left = $this->normalize($left);
+        $right = $this->normalize($right);
+        if ($left === null || $right === null) {
+            return false;
+        }
+
+        return $this->same($left, $right);
+    }
+
     public function allows(User $user, ?string $ip): bool
     {
         $allowed = $user->publicIps()->pluck('ip_address');

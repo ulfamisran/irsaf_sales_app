@@ -387,7 +387,12 @@
 
                 <!-- Pengaturan -->
                 @if ($canManageAccess || $see('landing-page') || $see('users'))
-                <li x-data="{ open: {{ request()->routeIs('landing-page.*', 'users.*', 'role-access.*', 'activity-logs.*', 'authorization-settings.*') ? 'true' : 'false' }} }" class="pt-2">
+                @php
+                    $deviceRequestPending = ($user?->isStrictSuperAdmin() && \Illuminate\Support\Facades\Route::has('device-requests.index'))
+                        ? \App\Models\DeviceRegistrationRequest::pendingCount()
+                        : 0;
+                @endphp
+                <li x-data="{ open: {{ request()->routeIs('landing-page.*', 'users.*', 'role-access.*', 'activity-logs.*', 'authorization-settings.*', 'device-requests.*') ? 'true' : 'false' }} }" class="pt-2">
                     <p class="px-3 mb-2 text-xs font-semibold text-gray-500 uppercase tracking-wider">Pengaturan</p>
                     <button @click="open = !open" type="button" class="flex items-center justify-between w-full px-3 py-2.5 text-sm font-medium rounded-xl text-gray-300 hover:bg-white/5 hover:text-white transition-all duration-200 group">
                         <span class="flex items-center gap-3">
@@ -399,11 +404,26 @@
                             </span>
                             Pengaturan
                         </span>
-                        <svg class="w-4 h-4 transition-transform duration-200" :class="{ 'rotate-180': open }" fill="currentColor" viewBox="0 0 20 20">
-                            <path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd"/>
-                        </svg>
+                        <span class="flex items-center gap-2">
+                            @if ($deviceRequestPending > 0)
+                                <span style="min-width:18px; height:18px; padding:0 5px; border-radius:999px; background:#ef4444; color:#fff; font-size:10px; font-weight:700; line-height:18px; text-align:center;">{{ $deviceRequestPending > 99 ? '99+' : $deviceRequestPending }}</span>
+                            @endif
+                            <svg class="w-4 h-4 transition-transform duration-200" :class="{ 'rotate-180': open }" fill="currentColor" viewBox="0 0 20 20">
+                                <path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd"/>
+                            </svg>
+                        </span>
                     </button>
                     <ul x-show="open" x-transition class="mt-1 space-y-0.5 ml-4 pl-4 border-l-2 border-white/5">
+                        @if ($user?->isStrictSuperAdmin() && \Illuminate\Support\Facades\Route::has('device-requests.index'))
+                            <li>
+                                <x-sidebar-nav-link :href="route('device-requests.index')" :active="request()->routeIs('device-requests.*')">
+                                    Permintaan Perangkat
+                                    @if ($deviceRequestPending > 0)
+                                        <span style="min-width:18px; height:18px; padding:0 5px; border-radius:999px; background:#ef4444; color:#fff; font-size:10px; font-weight:700; line-height:18px; text-align:center;">{{ $deviceRequestPending > 99 ? '99+' : $deviceRequestPending }}</span>
+                                    @endif
+                                </x-sidebar-nav-link>
+                            </li>
+                        @endif
                         @if ($user?->isStrictSuperAdmin() && \Illuminate\Support\Facades\Route::has('activity-logs.index'))
                             <li><x-sidebar-nav-link :href="route('activity-logs.index')" :active="request()->routeIs('activity-logs.*')">Log Aktivitas</x-sidebar-nav-link></li>
                         @endif

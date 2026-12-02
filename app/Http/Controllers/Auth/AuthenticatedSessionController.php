@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Auth;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
 use App\Models\LoginLog;
+use App\Services\DeviceRegistrationRequestService;
 use App\Services\UserActivityLogger;
 use App\Services\UserPublicIpAccess;
 use App\Support\ClientIp;
@@ -27,7 +28,7 @@ class AuthenticatedSessionController extends Controller
     /**
      * Handle an incoming authentication request.
      */
-    public function store(LoginRequest $request, UserActivityLogger $activity, UserPublicIpAccess $ipAccess): RedirectResponse
+    public function store(LoginRequest $request, UserActivityLogger $activity, UserPublicIpAccess $ipAccess, DeviceRegistrationRequestService $deviceRequests): RedirectResponse
     {
         try {
             $request->authenticate();
@@ -39,6 +40,7 @@ class AuthenticatedSessionController extends Controller
         $user = $request->user();
         $ip = ClientIp::resolve($request);
         if ($user && ! $ipAccess->allows($user, $ip)) {
+            $offer = $deviceRequests->offerForLogin($user, ClientIp::publicAddress($request));
             $activity->loginFailed($request);
             Auth::guard('web')->logout();
 
@@ -49,10 +51,20 @@ class AuthenticatedSessionController extends Controller
             $request->session()->invalidate();
             $request->session()->regenerateToken();
 
-            return redirect()
+            $redirect = redirect()
                 ->route('login')
                 ->withInput($request->only('email'))
                 ->withErrors(['email' => $message]);
+
+            if (! empty($offer['url'])) {
+                $redirect->with('second_device_url', $offer['url']);
+                $redirect->with('second_device_label', $offer['label'] ?? __('Ajukan registrasi perangkat kedua'));
+            }
+            if (! empty($offer['note'])) {
+                $redirect->with('second_device_note', $offer['note']);
+            }
+
+            return $redirect;
         }
 
         $request->session()->regenerate();
