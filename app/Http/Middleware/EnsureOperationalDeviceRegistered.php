@@ -15,7 +15,7 @@ class EnsureOperationalDeviceRegistered
             return $next($request);
         }
 
-        if ($request->routeIs('device-registration.*', 'logout')) {
+        if ($request->routeIs('device-registration.*', 'device-ip-check.*', 'logout')) {
             return $next($request);
         }
 

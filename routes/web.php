@@ -29,6 +29,7 @@ use App\Http\Controllers\StockMonitoringController;
 use App\Http\Controllers\StockInOutController;
 use App\Http\Controllers\MovementHistoryController;
 use App\Http\Controllers\StockUnitController;
+use App\Http\Controllers\DeviceIpCheckController;
 use App\Http\Controllers\DeviceRegistrationRequestController;
 use App\Http\Controllers\UserManagementController;
 use App\Http\Controllers\WarehouseController;
@@ -153,6 +154,9 @@ Route::middleware(['auth'])->group(function () {
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
     Route::put('/password', [\App\Http\Controllers\Auth\PasswordController::class, 'update'])->name('password.update');
+
+    Route::get('pengaturan-ip-perangkat', [DeviceIpCheckController::class, 'edit'])->name('device-ip-check.edit');
+    Route::put('pengaturan-ip-perangkat', [DeviceIpCheckController::class, 'update'])->name('device-ip-check.update');
 
     Route::get('permintaan-perangkat', [DeviceRegistrationRequestController::class, 'index'])->name('device-requests.index');
     Route::post('permintaan-perangkat/{deviceRegistrationRequest}/setujui', [DeviceRegistrationRequestController::class, 'approve'])->name('device-requests.approve');

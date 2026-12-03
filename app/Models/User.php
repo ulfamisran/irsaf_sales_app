@@ -241,7 +241,7 @@ class User extends Authenticatable
 
     public function mustRegisterOperationalDevice(): bool
     {
-        if ($this->isStrictSuperAdmin()) {
+        if (! \App\Support\DeviceIpCheck::enabled() || $this->isStrictSuperAdmin()) {
             return false;
         }
 

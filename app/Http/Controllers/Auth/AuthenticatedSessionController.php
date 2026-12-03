@@ -9,6 +9,7 @@ use App\Services\DeviceRegistrationRequestService;
 use App\Services\UserActivityLogger;
 use App\Services\UserPublicIpAccess;
 use App\Support\ClientIp;
+use App\Support\DeviceIpCheck;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -39,7 +40,7 @@ class AuthenticatedSessionController extends Controller
 
         $user = $request->user();
         $ip = ClientIp::resolve($request);
-        if ($user && ! $ipAccess->allows($user, $ip)) {
+        if (DeviceIpCheck::enabled() && $user && ! $ipAccess->allows($user, $ip)) {
             $offer = $deviceRequests->offerForLogin($user, ClientIp::publicAddress($request));
             $activity->loginFailed($request);
             Auth::guard('web')->logout();

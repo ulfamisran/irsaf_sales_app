@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Services\UserPublicIpAccess;
 use App\Support\ClientIp;
+use App\Support\DeviceIpCheck;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -30,7 +31,7 @@ class EnsureRegisteredPublicIp
 
     public function handle(Request $request, Closure $next): Response
     {
-        if (in_array($request->method(), ['GET', 'HEAD', 'OPTIONS'], true) || ! $this->guardsTransaction($request)) {
+        if (! DeviceIpCheck::enabled() || in_array($request->method(), ['GET', 'HEAD', 'OPTIONS'], true) || ! $this->guardsTransaction($request)) {
             return $next($request);
         }
 

@@ -392,7 +392,7 @@
                         ? \App\Models\DeviceRegistrationRequest::pendingCount()
                         : 0;
                 @endphp
-                <li x-data="{ open: {{ request()->routeIs('landing-page.*', 'users.*', 'role-access.*', 'activity-logs.*', 'authorization-settings.*', 'device-requests.*') ? 'true' : 'false' }} }" class="pt-2">
+                <li x-data="{ open: {{ request()->routeIs('landing-page.*', 'users.*', 'role-access.*', 'activity-logs.*', 'authorization-settings.*', 'device-requests.*', 'device-ip-check.*') ? 'true' : 'false' }} }" class="pt-2">
                     <p class="px-3 mb-2 text-xs font-semibold text-gray-500 uppercase tracking-wider">Pengaturan</p>
                     <button @click="open = !open" type="button" class="flex items-center justify-between w-full px-3 py-2.5 text-sm font-medium rounded-xl text-gray-300 hover:bg-white/5 hover:text-white transition-all duration-200 group">
                         <span class="flex items-center gap-3">
@@ -414,6 +414,9 @@
                         </span>
                     </button>
                     <ul x-show="open" x-transition class="mt-1 space-y-0.5 ml-4 pl-4 border-l-2 border-white/5">
+                        @if ($canManageAccess && \Illuminate\Support\Facades\Route::has('device-ip-check.edit'))
+                            <li><x-sidebar-nav-link :href="route('device-ip-check.edit')" :active="request()->routeIs('device-ip-check.*')">Pengecekan IP Perangkat</x-sidebar-nav-link></li>
+                        @endif
                         @if ($user?->isStrictSuperAdmin() && \Illuminate\Support\Facades\Route::has('device-requests.index'))
                             <li>
                                 <x-sidebar-nav-link :href="route('device-requests.index')" :active="request()->routeIs('device-requests.*')">
