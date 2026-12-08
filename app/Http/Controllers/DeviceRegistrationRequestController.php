@@ -2,10 +2,9 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\DeviceRegistrationRequest;
 use App\Models\User;
-use App\Services\DeviceRegistrationRequestService;
-use App\Support\ClientIp;
+use App\Models\UserDevice;
+use App\Services\DeviceCredentialService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -13,34 +12,67 @@ use Illuminate\View\View;
 
 class DeviceRegistrationRequestController extends Controller
 {
-    public function submit(Request $request, User $user, DeviceRegistrationRequestService $requests): RedirectResponse
+    public function create(Request $request, User $user, DeviceCredentialService $devices): View|RedirectResponse
     {
-        try {
-            $message = $requests->submit($user, (string) $request->query('ip'), ClientIp::publicAddress($request));
-        } catch (ValidationException $e) {
+        $approved = $devices->approvedCount($user);
+        $pending = $user->devices()->where('status', UserDevice::PENDING)->count();
+        if ($approved < 1 || $approved >= DeviceCredentialService::MAX_DEVICES || $pending >= DeviceCredentialService::MAX_DEVICES - $approved) {
             return redirect()
                 ->route('login')
-                ->withErrors($e->errors());
+                ->withErrors(['email' => $approved >= DeviceCredentialService::MAX_DEVICES
+                    ? __('User ini sudah memiliki :count perangkat terdaftar.', [
+                        'count' => DeviceCredentialService::MAX_DEVICES,
+                    ])
+                    : ($approved < 1
+                        ? __('Daftarkan laptop pertama dari halaman login terlebih dahulu.')
+                        : __('Permintaan perangkat yang menunggu verifikasi sudah memenuhi kuota.')),
+                ]);
         }
 
-        return redirect()
+        return view('auth.additional-device', [
+            'user' => $user,
+            'slot' => $approved + 1,
+        ]);
+    }
+
+    public function store(Request $request, User $user, DeviceCredentialService $devices): RedirectResponse
+    {
+        $deviceName = trim((string) $request->input('device_name'));
+        if ($deviceName === '' || mb_strlen($deviceName) > 100) {
+            throw ValidationException::withMessages([
+                'device_name' => __('Isi nama laptop, misalnya LAPTOP KASIR LENOVO ULFA.'),
+            ]);
+        }
+
+        try {
+            $result = $devices->requestAdditional($user, $request, $deviceName);
+        } catch (ValidationException $e) {
+            return redirect()
+                ->to($request->fullUrl())
+                ->withErrors($e->errors())
+                ->withInput();
+        }
+
+        $redirect = redirect()
             ->route('login')
-            ->with('status', $message);
+            ->with('status', $result['message']);
+
+        return $result['cookie'] ? $redirect->withCookie($result['cookie']) : $redirect;
     }
 
     public function index(Request $request): View
     {
         $this->ensureSuperAdmin($request);
 
-        $pending = DeviceRegistrationRequest::query()
+        $pending = UserDevice::query()
             ->with('user')
-            ->where('status', DeviceRegistrationRequest::PENDING)
+            ->where('status', UserDevice::PENDING)
             ->latest()
             ->get();
 
-        $history = DeviceRegistrationRequest::query()
-            ->with(['user', 'reviewer'])
-            ->where('status', '!=', DeviceRegistrationRequest::PENDING)
+        $history = UserDevice::query()
+            ->with(['user', 'approver'])
+            ->where('status', '!=', UserDevice::PENDING)
             ->latest()
             ->limit(30)
             ->get();
@@ -51,20 +83,20 @@ class DeviceRegistrationRequestController extends Controller
         ]);
     }
 
-    public function approve(Request $request, DeviceRegistrationRequest $deviceRegistrationRequest, DeviceRegistrationRequestService $requests): RedirectResponse
+    public function approve(Request $request, UserDevice $userDevice, DeviceCredentialService $devices): RedirectResponse
     {
         $this->ensureSuperAdmin($request);
-        $requests->approve($deviceRegistrationRequest, $request->user());
+        $devices->approve($userDevice, $request->user());
 
-        return back()->with('success', __('Perangkat disetujui. User tersebut sekarang bisa masuk dari IP :ip.', [
-            'ip' => $deviceRegistrationRequest->ip_address,
+        return back()->with('success', __('Perangkat :name disetujui. User dapat masuk dari browser yang mengajukan permintaan.', [
+            'name' => $userDevice->device_name,
         ]));
     }
 
-    public function reject(Request $request, DeviceRegistrationRequest $deviceRegistrationRequest, DeviceRegistrationRequestService $requests): RedirectResponse
+    public function reject(Request $request, UserDevice $userDevice, DeviceCredentialService $devices): RedirectResponse
     {
         $this->ensureSuperAdmin($request);
-        $requests->reject($deviceRegistrationRequest, $request->user());
+        $devices->reject($userDevice, $request->user());
 
         return back()->with('success', __('Permintaan perangkat ditolak.'));
     }

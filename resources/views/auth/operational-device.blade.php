@@ -2,7 +2,7 @@
     <h1 class="text-3xl font-semibold text-gray-900">{{ __('Laptop operasional') }}</h1>
 
     <p class="mt-4 text-lg text-gray-600">
-        {{ __('IP publik perangkat ini: :ip', ['ip' => $publicIp ?: __('tidak dikenali')]) }}
+        {{ __('Identitas laptop ini disimpan di browser, bukan dari alamat IP. Browser lain dianggap perangkat berbeda.') }}
     </p>
 
     @if ($step === 'phrase')
@@ -15,7 +15,12 @@
 
         <form method="POST" action="{{ route('device-registration.store') }}" class="mt-6">
             @csrf
-            <label for="confirmation" class="text-lg font-medium text-gray-700">{{ __('Kalimat validasi') }}</label>
+            <label for="device_name" class="text-lg font-medium text-gray-700">{{ __('Nama laptop') }}</label>
+            <p class="mt-1 text-sm text-gray-500">{{ __('Isi nama laptop, misalnya LAPTOP KASIR LENOVO ULFA.') }}</p>
+            <input id="device_name" name="device_name" type="text" value="{{ old('device_name') }}" required maxlength="100" autocomplete="off" placeholder="LAPTOP KASIR LENOVO ULFA" class="mt-2 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-lg">
+            <x-input-error :messages="$errors->get('device_name')" class="mt-2" />
+
+            <label for="confirmation" class="mt-6 block text-lg font-medium text-gray-700">{{ __('Kalimat validasi') }}</label>
             <textarea id="confirmation" name="confirmation" rows="4" required autocomplete="off" autocapitalize="characters" spellcheck="false" class="mt-2 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-lg">{{ old('confirmation') }}</textarea>
             <x-input-error :messages="$errors->get('confirmation')" class="mt-2" />
 

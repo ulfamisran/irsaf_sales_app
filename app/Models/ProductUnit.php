@@ -39,6 +39,8 @@ class ProductUnit extends Model
         'product_id',
         'purchase_id',
         'purchase_detail_id',
+        'previous_purchase_id',
+        'previous_purchase_detail_id',
         'user_id',
         'harga_hpp',
         'harga_jual',

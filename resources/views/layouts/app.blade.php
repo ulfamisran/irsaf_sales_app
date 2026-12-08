@@ -43,7 +43,7 @@
                     <div class="flex items-center gap-3 sm:gap-4 shrink-0 pl-1" style="overflow: visible;">
                         @php
                             $deviceRequestPending = (Auth::user()?->isStrictSuperAdmin() && \Illuminate\Support\Facades\Route::has('device-requests.index'))
-                                ? \App\Models\DeviceRegistrationRequest::pendingCount()
+                                ? \App\Models\UserDevice::pendingCount()
                                 : 0;
                         @endphp
                         @if ($deviceRequestPending > 0)

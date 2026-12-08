@@ -5,11 +5,9 @@ namespace App\Http\Controllers\Auth;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
 use App\Models\LoginLog;
-use App\Services\DeviceRegistrationRequestService;
+use App\Services\DeviceCredentialService;
 use App\Services\UserActivityLogger;
-use App\Services\UserPublicIpAccess;
 use App\Support\ClientIp;
-use App\Support\DeviceIpCheck;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -29,7 +27,7 @@ class AuthenticatedSessionController extends Controller
     /**
      * Handle an incoming authentication request.
      */
-    public function store(LoginRequest $request, UserActivityLogger $activity, UserPublicIpAccess $ipAccess, DeviceRegistrationRequestService $deviceRequests): RedirectResponse
+    public function store(LoginRequest $request, UserActivityLogger $activity, DeviceCredentialService $devices): RedirectResponse
     {
         try {
             $request->authenticate();
@@ -40,32 +38,31 @@ class AuthenticatedSessionController extends Controller
 
         $user = $request->user();
         $ip = ClientIp::resolve($request);
-        if (DeviceIpCheck::enabled() && $user && ! $ipAccess->allows($user, $ip)) {
-            $offer = $deviceRequests->offerForLogin($user, ClientIp::publicAddress($request));
-            $activity->loginFailed($request);
-            Auth::guard('web')->logout();
+        if ($devices->enforced() && $user && ! $user->isStrictSuperAdmin()) {
+            $device = $devices->authenticate($user, $request);
+            if ($device?->isApproved()) {
+                $devices->touch($device, $request);
+            } elseif ($device?->isPending()) {
+                return $this->denyUnregisteredDevice(
+                    $request,
+                    $activity,
+                    __('Perangkat ini menunggu persetujuan Super Admin.'),
+                    []
+                );
+            } elseif (($count = $devices->approvedCount($user)) > 0) {
+                $message = $count >= DeviceCredentialService::MAX_DEVICES
+                    ? __('Kuota :count perangkat sudah penuh. Perangkat ini tidak dapat didaftarkan.', [
+                        'count' => DeviceCredentialService::MAX_DEVICES,
+                    ])
+                    : __('Perangkat ini belum terdaftar untuk akun ini.');
 
-            $message = __('Login ditolak. Perangkat/IP ini tidak terdaftar. IP publik saat ini: :ip', [
-                'ip' => $ip ?: __('tidak dikenali'),
-            ]);
-
-            $request->session()->invalidate();
-            $request->session()->regenerateToken();
-
-            $redirect = redirect()
-                ->route('login')
-                ->withInput($request->only('email'))
-                ->withErrors(['email' => $message]);
-
-            if (! empty($offer['url'])) {
-                $redirect->with('second_device_url', $offer['url']);
-                $redirect->with('second_device_label', $offer['label'] ?? __('Ajukan registrasi perangkat kedua'));
+                return $this->denyUnregisteredDevice(
+                    $request,
+                    $activity,
+                    $message,
+                    $devices->offer($user, $request)
+                );
             }
-            if (! empty($offer['note'])) {
-                $redirect->with('second_device_note', $offer['note']);
-            }
-
-            return $redirect;
         }
 
         $request->session()->regenerate();
@@ -86,6 +83,32 @@ class AuthenticatedSessionController extends Controller
         }
 
         return redirect()->intended(route('dashboard', absolute: false));
+    }
+
+    /**
+     * @param  array{url?: string, note?: string, label?: string}  $offer
+     */
+    private function denyUnregisteredDevice(Request $request, UserActivityLogger $activity, string $message, array $offer): RedirectResponse
+    {
+        $activity->loginFailed($request);
+        Auth::guard('web')->logout();
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+
+        $redirect = redirect()
+            ->route('login')
+            ->withInput($request->only('email'))
+            ->withErrors(['email' => $message]);
+
+        if (! empty($offer['url'])) {
+            $redirect->with('second_device_url', $offer['url']);
+            $redirect->with('second_device_label', $offer['label'] ?? __('Ajukan registrasi perangkat kedua'));
+        }
+        if (! empty($offer['note'])) {
+            $redirect->with('second_device_note', $offer['note']);
+        }
+
+        return $redirect;
     }
 
     /**

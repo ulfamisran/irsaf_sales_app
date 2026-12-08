@@ -12,9 +12,12 @@ use App\Http\Controllers\Auth\RegisteredUserController;
 use App\Http\Controllers\Auth\VerifyEmailController;
 use Illuminate\Support\Facades\Route;
 
-Route::get('permintaan-perangkat/{user}', [DeviceRegistrationRequestController::class, 'submit'])
-    ->middleware('signed')
-    ->name('device-requests.submit');
+Route::middleware('signed')->group(function () {
+    Route::get('permintaan-perangkat/{user}', [DeviceRegistrationRequestController::class, 'create'])
+        ->name('device-requests.submit');
+    Route::post('permintaan-perangkat/{user}', [DeviceRegistrationRequestController::class, 'store'])
+        ->name('device-requests.submit.store');
+});
 
 Route::middleware('guest')->group(function () {
     Route::get('register', [RegisteredUserController::class, 'create'])

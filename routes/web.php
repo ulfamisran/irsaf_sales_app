@@ -159,8 +159,8 @@ Route::middleware(['auth'])->group(function () {
     Route::put('pengaturan-ip-perangkat', [DeviceIpCheckController::class, 'update'])->name('device-ip-check.update');
 
     Route::get('permintaan-perangkat', [DeviceRegistrationRequestController::class, 'index'])->name('device-requests.index');
-    Route::post('permintaan-perangkat/{deviceRegistrationRequest}/setujui', [DeviceRegistrationRequestController::class, 'approve'])->name('device-requests.approve');
-    Route::post('permintaan-perangkat/{deviceRegistrationRequest}/tolak', [DeviceRegistrationRequestController::class, 'reject'])->name('device-requests.reject');
+    Route::post('permintaan-perangkat/{userDevice}/setujui', [DeviceRegistrationRequestController::class, 'approve'])->name('device-requests.approve');
+    Route::post('permintaan-perangkat/{userDevice}/tolak', [DeviceRegistrationRequestController::class, 'reject'])->name('device-requests.reject');
 });
 
 Route::middleware(['auth', 'module.access', 'public.ip'])->group(function () {

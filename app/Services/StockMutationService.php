@@ -19,6 +19,7 @@ use App\Models\ProductUnit;
 use App\Models\Warehouse;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use InvalidArgumentException;
 
 class StockMutationService
@@ -865,9 +866,14 @@ class StockMutationService
         }
 
         return DB::transaction(function () use ($product, $locationType, $locationId, $serialNumbers, $receivedDate, $userId, $hpp, $jual, $unitStatus, $checkStatus, $allowSoldSerialReuse, $purchaseId, $purchaseDetailId, $requireReceivingCheck) {
+            $existingColumns = ['id', 'serial_number', 'status', 'product_id', 'location_type', 'location_id', 'purchase_id', 'purchase_detail_id'];
+            if (Schema::hasColumn('product_units', 'previous_purchase_id')) {
+                $existingColumns[] = 'previous_purchase_id';
+                $existingColumns[] = 'previous_purchase_detail_id';
+            }
             $existingUnits = ProductUnit::whereIn('serial_number', $serialNumbers)
                 ->lockForUpdate()
-                ->get(['id', 'serial_number', 'status', 'product_id', 'location_type', 'location_id', 'purchase_id']);
+                ->get($existingColumns);
             $existingBySerial = $existingUnits->keyBy(fn (ProductUnit $u) => strtoupper((string) $u->serial_number));
             $blockedSerials = [];
             $openPurchaseIds = Purchase::query()
@@ -926,6 +932,14 @@ class StockMutationService
                     $oldProductId = (int) $existingUnit->product_id;
                     $oldLocationType = (string) $existingUnit->location_type;
                     $oldLocationId = (int) $existingUnit->location_id;
+                    if (
+                        Schema::hasColumn('product_units', 'previous_purchase_id')
+                        && (int) $existingUnit->purchase_id !== (int) $purchaseId
+                        && $existingUnit->purchase_id
+                    ) {
+                        $payload['previous_purchase_id'] = $existingUnit->purchase_id;
+                        $payload['previous_purchase_detail_id'] = $existingUnit->purchase_detail_id;
+                    }
                     $existingUnit->update($payload);
                     $this->recalculateStockQuantity($oldProductId, $oldLocationType, $oldLocationId);
                 } else {

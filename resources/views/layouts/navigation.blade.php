@@ -389,7 +389,7 @@
                 @if ($canManageAccess || $see('landing-page') || $see('users'))
                 @php
                     $deviceRequestPending = ($user?->isStrictSuperAdmin() && \Illuminate\Support\Facades\Route::has('device-requests.index'))
-                        ? \App\Models\DeviceRegistrationRequest::pendingCount()
+                        ? \App\Models\UserDevice::pendingCount()
                         : 0;
                 @endphp
                 <li x-data="{ open: {{ request()->routeIs('landing-page.*', 'users.*', 'role-access.*', 'activity-logs.*', 'authorization-settings.*', 'device-requests.*', 'device-ip-check.*') ? 'true' : 'false' }} }" class="pt-2">

@@ -239,13 +239,18 @@ class User extends Authenticatable
         return $extra > 0 ? $shown.' +'.$extra : $shown;
     }
 
+    public function devices(): HasMany
+    {
+        return $this->hasMany(UserDevice::class);
+    }
+
     public function mustRegisterOperationalDevice(): bool
     {
-        if (! \App\Support\DeviceIpCheck::enabled() || $this->isStrictSuperAdmin()) {
+        if ($this->isStrictSuperAdmin() || ! app(\App\Services\DeviceCredentialService::class)->enforced()) {
             return false;
         }
 
-        return $this->publicIps()->where('ip_address', UserPublicIp::ANY)->exists();
+        return app(\App\Services\DeviceCredentialService::class)->approvedCount($this) === 0;
     }
 
     protected static function booted(): void

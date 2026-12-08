@@ -3,8 +3,9 @@
 namespace Tests\Feature\Auth;
 
 use App\Models\User;
-use App\Models\UserPublicIp;
+use App\Services\DeviceCredentialService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Tests\TestCase;
 
 class AuthenticationTest extends TestCase
@@ -28,7 +29,7 @@ class AuthenticationTest extends TestCase
         ]);
 
         $this->assertAuthenticated();
-        $response->assertRedirect(route('dashboard', absolute: false));
+        $response->assertRedirect(route('device-registration.create'));
     }
 
     public function test_users_can_not_authenticate_with_invalid_password(): void
@@ -43,13 +44,16 @@ class AuthenticationTest extends TestCase
         $this->assertGuest();
     }
 
-    public function test_login_from_unregistered_ip_is_rejected_with_a_message(): void
+    public function test_login_from_an_unregistered_browser_is_rejected_with_a_message(): void
     {
         $user = User::factory()->create();
-        $user->publicIps()->delete();
-        $user->publicIps()->create(['ip_address' => '8.8.8.8']);
+        app(DeviceCredentialService::class)->registerApproved(
+            $user,
+            Request::create('/', 'GET'),
+            'Laptop operasional'
+        );
 
-        $response = $this->withServerVariables(['REMOTE_ADDR' => '1.1.1.1'])->post('/login', [
+        $response = $this->post('/login', [
             'email' => $user->email,
             'password' => 'password',
         ]);
@@ -58,37 +62,21 @@ class AuthenticationTest extends TestCase
         $response->assertRedirect(route('login'));
         $response->assertSessionHasErrors('email');
 
-        $this->withServerVariables(['REMOTE_ADDR' => '1.1.1.1'])
-            ->followingRedirects()
-            ->post('/login', [
-                'email' => $user->email,
-                'password' => 'password',
-            ])
-            ->assertSee('Login ditolak. Perangkat/IP ini tidak terdaftar. IP publik saat ini: 1.1.1.1', false);
+        $this->get('/login')
+            ->assertSee('Perangkat ini belum terdaftar untuk akun ini.', false)
+            ->assertSee('Ajukan registrasi perangkat kedua', false);
     }
 
-    public function test_login_from_registered_ip_is_allowed(): void
+    public function test_login_from_the_registered_browser_is_allowed(): void
     {
         $user = User::factory()->create();
-        $user->publicIps()->delete();
-        $user->publicIps()->create(['ip_address' => '8.8.8.8']);
+        $cookie = app(DeviceCredentialService::class)->registerApproved(
+            $user,
+            Request::create('/', 'GET'),
+            'Laptop operasional'
+        );
 
-        $response = $this->withServerVariables(['REMOTE_ADDR' => '8.8.8.8'])->post('/login', [
-            'email' => $user->email,
-            'password' => 'password',
-        ]);
-
-        $this->assertAuthenticated();
-        $response->assertRedirect(route('dashboard', absolute: false));
-    }
-
-    public function test_login_from_any_ip_is_allowed_when_user_is_unrestricted(): void
-    {
-        $user = User::factory()->create();
-        $user->publicIps()->delete();
-        $user->publicIps()->create(['ip_address' => UserPublicIp::ANY]);
-
-        $response = $this->withServerVariables(['REMOTE_ADDR' => '1.1.1.1'])->post('/login', [
+        $response = $this->withCookie($cookie->getName(), $cookie->getValue())->post('/login', [
             'email' => $user->email,
             'password' => 'password',
         ]);

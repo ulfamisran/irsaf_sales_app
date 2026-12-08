@@ -357,9 +357,41 @@ class PurchaseReceivingService
      * @param  array<int, array{unit_id: int, result: string}>  $unitResults  result: baik|reture|pending
      * @param  array<int, array{purchase_detail_id: int, qty_baik?: int, qty_reture?: int, qty_pending?: int}>  $qtyResults
      */
+    /**
+     * Serial yang masih belum dicek pada baris ini, termasuk unit yang tertinggal
+     * di pembelian yang sudah dibatalkan.
+     *
+     * @return \Illuminate\Support\Collection<int, ProductUnit>
+     */
+    public function uncheckedUnitsForDetail(Purchase $purchase, PurchaseDetail $detail): \Illuminate\Support\Collection
+    {
+        $matched = $this->serialUnitsByDetail($purchase)[(int) $detail->id] ?? collect();
+        $ownerIds = $matched->pluck('purchase_id')->filter()->map(fn ($id) => (int) $id)->unique()->values();
+        $cancelledOwnerIds = $ownerIds->isEmpty()
+            ? []
+            : Purchase::query()
+                ->whereIn('id', $ownerIds)
+                ->where('status', Purchase::STATUS_CANCELLED)
+                ->pluck('id')
+                ->map(fn ($id) => (int) $id)
+                ->all();
+
+        return $matched->filter(function (ProductUnit $unit) use ($purchase, $detail, $cancelledOwnerIds) {
+            if ($unit->check_status !== ProductUnit::CHECK_UNCHECKED) {
+                return false;
+            }
+            if ((int) $unit->purchase_detail_id === (int) $detail->id || (int) $unit->purchase_id === (int) $purchase->id || $unit->purchase_id === null) {
+                return true;
+            }
+
+            return in_array((int) $unit->purchase_id, $cancelledOwnerIds, true);
+        })->unique('id')->values();
+    }
+
     public function applyCheck(Purchase $purchase, array $unitResults, array $qtyResults, int $userId): void
     {
         $this->assertEligibleForCheck($purchase);
+        $purchase->loadMissing('details');
 
         DB::transaction(function () use ($purchase, $unitResults, $qtyResults, $userId) {
             $now = Carbon::now();
@@ -372,11 +404,13 @@ class PurchaseReceivingService
                 }
 
                 $unit = ProductUnit::whereKey($unitId)
-                    ->where('purchase_id', $purchase->id)
                     ->lockForUpdate()
                     ->first();
                 if (! $unit) {
                     throw new InvalidArgumentException(__('Unit tidak ditemukan pada pembelian ini.'));
+                }
+                if ((int) $unit->purchase_id !== (int) $purchase->id) {
+                    $this->claimUncheckedUnitForPurchase($unit, $purchase);
                 }
                 if ($unit->check_status !== ProductUnit::CHECK_UNCHECKED) {
                     throw new InvalidArgumentException(
@@ -1096,6 +1130,48 @@ class PurchaseReceivingService
             ProductUnit::STATUS_RETURE,
             ProductUnit::STATUS_PENDING,
         ], true);
+    }
+
+    private function claimUncheckedUnitForPurchase(ProductUnit $unit, Purchase $purchase): void
+    {
+        $ownerCancelled = $unit->purchase_id === null
+            || Purchase::query()
+                ->whereKey($unit->purchase_id)
+                ->where('status', Purchase::STATUS_CANCELLED)
+                ->exists();
+        $detail = $this->detailForSerial($purchase, (string) $unit->serial_number);
+        if (! $ownerCancelled || ! $detail || $unit->check_status !== ProductUnit::CHECK_UNCHECKED) {
+            throw new InvalidArgumentException(__('Unit tidak ditemukan pada pembelian ini.'));
+        }
+
+        $locationType = $purchase->warehouse_id ? Stock::LOCATION_WAREHOUSE : Stock::LOCATION_BRANCH;
+        $locationId = (int) ($purchase->warehouse_id ?? $purchase->branch_id);
+        $unit->fill([
+            'product_id' => $detail->product_id,
+            'purchase_id' => $purchase->id,
+            'purchase_detail_id' => $detail->id,
+            'location_type' => $locationType,
+            'location_id' => $locationId,
+            'harga_hpp' => round((float) $detail->unit_price, 2),
+        ]);
+    }
+
+    private function detailForSerial(Purchase $purchase, string $serial): ?PurchaseDetail
+    {
+        $needle = $this->serialKey($serial);
+        if ($needle === '') {
+            return null;
+        }
+
+        foreach ($purchase->details as $detail) {
+            foreach ($this->parseDetailSerials($detail->serial_numbers) as $sn) {
+                if ($this->serialKey($sn) === $needle) {
+                    return $detail;
+                }
+            }
+        }
+
+        return null;
     }
 
     private function serialKey(string $serial): string

@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Models\Branch;
-use App\Models\ProductUnit;
 use App\Models\Purchase;
 use App\Models\PurchaseReceivingLog;
 use App\Models\Warehouse;
@@ -164,9 +163,7 @@ class PurchaseReceivingController extends Controller
         $lines = [];
         foreach ($purchase->details as $detail) {
             $requiresSerial = $detail->product?->category?->requires_serial ?? true;
-            $uncheckedUnits = $detail->units
-                ->where('check_status', ProductUnit::CHECK_UNCHECKED)
-                ->values();
+            $uncheckedUnits = $this->receivingService->uncheckedUnitsForDetail($purchase, $detail);
             $lines[] = [
                 'detail' => $detail,
                 'requires_serial' => $requiresSerial,

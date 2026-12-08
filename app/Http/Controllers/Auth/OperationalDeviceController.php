@@ -3,9 +3,8 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Services\DeviceCredentialService;
 use App\Services\UserActivityLogger;
-use App\Services\UserPublicIpAccess;
-use App\Support\ClientIp;
 use App\Support\OperationalDeviceRegistration;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -24,7 +23,6 @@ class OperationalDeviceController extends Controller
 
         return view('auth.operational-device', [
             'step' => $request->session()->get(OperationalDeviceRegistration::SESSION_KEY) ? 'phrase' : 'question',
-            'publicIp' => ClientIp::publicAddress($request),
             'phrase' => OperationalDeviceRegistration::PHRASE,
         ]);
     }
@@ -36,7 +34,7 @@ class OperationalDeviceController extends Controller
         return redirect()->route('device-registration.create');
     }
 
-    public function store(Request $request, UserPublicIpAccess $ipAccess): RedirectResponse
+    public function store(Request $request, DeviceCredentialService $devices): RedirectResponse
     {
         $user = $request->user();
         if (! $user || ! $user->mustRegisterOperationalDevice()) {
@@ -54,21 +52,20 @@ class OperationalDeviceController extends Controller
             ]);
         }
 
-        $ip = ClientIp::publicAddress($request);
-        if ($ip === null) {
+        $deviceName = trim((string) $request->input('device_name'));
+        if ($deviceName === '' || mb_strlen($deviceName) > 100) {
             throw ValidationException::withMessages([
-                'confirmation' => __('IP publik perangkat ini tidak dikenali. Registrasi belum disimpan.'),
+                'device_name' => __('Isi nama laptop, misalnya LAPTOP KASIR LENOVO ULFA.'),
             ]);
         }
 
-        $ipAccess->register($user, $ip, 'Laptop operasional', $user->id);
+        $cookie = $devices->registerApproved($user, $request, $deviceName);
         $request->session()->forget(OperationalDeviceRegistration::SESSION_KEY);
 
         return redirect()
             ->intended(route('dashboard', absolute: false))
-            ->with('success', __('Laptop operasional berhasil didaftarkan. Akses semua perangkat dimatikan. IP publik: :ip', [
-                'ip' => $ip,
-            ]));
+            ->withCookie($cookie)
+            ->with('success', __('Laptop operasional berhasil didaftarkan di browser ini.'));
     }
 
     public function decline(Request $request, UserActivityLogger $activity): RedirectResponse

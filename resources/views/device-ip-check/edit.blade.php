@@ -3,7 +3,7 @@
     <x-slot name="header">
         <div>
             <h2 class="font-semibold text-xl text-slate-800 leading-tight">{{ __('Pengecekan IP Perangkat') }}</h2>
-            <p class="text-sm text-slate-500 mt-1">{{ __('Mengatur apakah login, registrasi laptop, dan pencatatan transaksi memeriksa IP perangkat.') }}</p>
+            <p class="text-sm text-slate-500 mt-1">{{ __('Mengatur apakah login dan pencatatan transaksi memeriksa identitas perangkat di browser. Alamat IP tidak dipakai sebagai identitas.') }}</p>
         </div>
     </x-slot>
 
@@ -21,14 +21,14 @@
                     <input type="radio" name="enabled" value="1" class="mt-1" @checked(old('enabled', $enabled ? '1' : '0') === '1')>
                     <span>
                         <span class="block font-medium text-slate-800">{{ __('Aktif') }}</span>
-                        <span class="block text-sm text-slate-500">{{ __('User hanya bisa login dan mencatat transaksi dari IP yang terdaftar.') }}</span>
+                        <span class="block text-sm text-slate-500">{{ __('User hanya bisa login dan mencatat transaksi dari perangkat yang kredensialnya terdaftar di browser.') }}</span>
                     </span>
                 </label>
                 <label class="flex items-start gap-3 rounded-lg border border-slate-200 p-3">
                     <input type="radio" name="enabled" value="0" class="mt-1" @checked(old('enabled', $enabled ? '1' : '0') === '0')>
                     <span>
                         <span class="block font-medium text-slate-800">{{ __('Tidak aktif') }}</span>
-                        <span class="block text-sm text-slate-500">{{ __('IP perangkat tidak diperiksa. User bisa masuk dari perangkat mana pun.') }}</span>
+                        <span class="block text-sm text-slate-500">{{ __('Identitas perangkat tidak diperiksa. User bisa masuk dari perangkat mana pun.') }}</span>
                     </span>
                 </label>
             </fieldset>

@@ -66,6 +66,7 @@ class ModuleAccessService
             || str_starts_with($name, 'verification-cutoff.')
             || str_starts_with($name, 'profile.')
             || str_starts_with($name, 'password.')
+            || str_starts_with($name, 'purchases.proofs.')
         ) {
             return null;
         }

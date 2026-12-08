@@ -166,6 +166,10 @@ class TransactionProofController extends Controller
             return;
         }
 
+        if ($owner instanceof Purchase) {
+            return;
+        }
+
         if ($owner instanceof UnitExchange) {
             if ($user->hasAnyRole([Role::ADMIN_CABANG, Role::KASIR, Role::KEPALA_CABANG]) && $user->branch_id && (int) $owner->branch_id === (int) $user->branch_id && $owner->warehouse_id === null) {
                 return;
@@ -181,16 +185,6 @@ class TransactionProofController extends Controller
                 return;
             }
             if ($user->hasAnyRole([Role::ADMIN_GUDANG, Role::KEPALA_GUDANG]) && $user->warehouse_id && $owner->isWarehouseSale() && (int) $owner->warehouse_id === (int) $user->warehouse_id) {
-                return;
-            }
-            abort(403, __('Unauthorized.'));
-        }
-
-        if ($owner instanceof Purchase) {
-            if ($user->hasAnyRole([Role::ADMIN_CABANG, Role::KEPALA_CABANG]) && (int) $owner->branch_id === (int) $user->branch_id) {
-                return;
-            }
-            if ($user->hasAnyRole([Role::ADMIN_GUDANG, Role::KEPALA_GUDANG]) && (int) $owner->warehouse_id === (int) $user->warehouse_id) {
                 return;
             }
             abort(403, __('Unauthorized.'));

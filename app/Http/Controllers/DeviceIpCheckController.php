@@ -30,8 +30,8 @@ class DeviceIpCheckController extends Controller
         return redirect()
             ->route('device-ip-check.edit')
             ->with('success', $validated['enabled'] === '1'
-                ? __('Pengecekan IP perangkat diaktifkan.')
-                : __('Pengecekan IP perangkat dinonaktifkan.'));
+                ? __('Pengecekan perangkat diaktifkan.')
+                : __('Pengecekan perangkat dinonaktifkan.'));
     }
 
     private function authorizeManager(): void

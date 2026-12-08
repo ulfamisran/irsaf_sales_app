@@ -16,6 +16,7 @@ use App\Models\Stock;
 use App\Models\StockMutation;
 use App\Models\Warehouse;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use InvalidArgumentException;
 
 class PurchaseService
@@ -643,7 +644,187 @@ class PurchaseService
                 'cancel_user_id' => $userId,
                 'cancel_reason' => $reason,
             ]);
+
+            $this->restoreSerialsFromCancelledPurchase($purchase);
         });
+    }
+
+    /**
+     * Unit yang ikut pindah ke pembelian ini dikembalikan ke pembelian lain
+     * yang masih mencantumkan serial yang sama dan masih menunggu cek.
+     * Tanpa pembelian tujuan, unit yang masih di stok dikeluarkan dari stok
+     * supaya pembelian berikutnya bisa memakai serial itu lagi.
+     */
+    public function restoreSerialsFromCancelledPurchase(Purchase $purchase): void
+    {
+        $units = ProductUnit::query()
+            ->where('purchase_id', $purchase->id)
+            ->get();
+
+        DB::transaction(function () use ($units, $purchase) {
+            $this->restoreCancelledPurchaseUnits($purchase, $units);
+        });
+    }
+
+    private function restoreCancelledPurchaseUnits(Purchase $purchase, $units): void
+    {
+        foreach ($units as $unit) {
+            $detail = $this->previousDetailForUnit($unit, (int) $purchase->id)
+                ?? $this->survivingDetailForSerial((string) $unit->serial_number, (int) $purchase->id);
+            if ($detail) {
+                $this->reattachUnitToPurchaseDetail($unit, $detail);
+                continue;
+            }
+
+            if (! in_array($unit->status, [ProductUnit::STATUS_IN_STOCK, ProductUnit::STATUS_KEEP], true)) {
+                continue;
+            }
+
+            $productId = (int) $unit->product_id;
+            $locationType = (string) $unit->location_type;
+            $locationId = (int) $unit->location_id;
+            $unit->update(['status' => ProductUnit::STATUS_NOT_IN_STOCK]);
+            $this->stockMutationService->recalculateStockQuantityIfExists($productId, $locationType, $locationId);
+        }
+    }
+
+    private function previousDetailForUnit(ProductUnit $unit, int $excludePurchaseId): ?PurchaseDetail
+    {
+        if (! Schema::hasColumn('product_units', 'previous_purchase_detail_id')) {
+            return null;
+        }
+
+        $detailId = (int) ($unit->previous_purchase_detail_id ?? 0);
+        if ($detailId <= 0) {
+            return null;
+        }
+
+        $detail = PurchaseDetail::query()->with('purchase')->find($detailId);
+        if (! $detail || ! $detail->purchase || $detail->purchase->isCancelled()) {
+            return null;
+        }
+        if ((int) $detail->purchase_id === $excludePurchaseId) {
+            return null;
+        }
+
+        $remaining = (int) $detail->quantity - (int) $detail->qty_baik - (int) $detail->qty_reture - (int) $detail->qty_pending;
+        if ($remaining <= 0 || ! $this->detailListsSerial($detail, $this->serialKey((string) $unit->serial_number))) {
+            return null;
+        }
+
+        return $detail;
+    }
+
+    private function survivingDetailForSerial(string $serial, int $excludePurchaseId): ?PurchaseDetail
+    {
+        $needle = $this->serialKey($serial);
+        if ($needle === '') {
+            return null;
+        }
+
+        $details = PurchaseDetail::query()
+            ->with('purchase')
+            ->whereHas('purchase', function ($query) use ($excludePurchaseId) {
+                $query->where('id', '!=', $excludePurchaseId)
+                    ->where('status', '!=', Purchase::STATUS_CANCELLED);
+            })
+            ->whereRaw(
+                "UPPER(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(serial_numbers, ''), '-', ''), ' ', ''), '.', ''), ',', ''), CHAR(13), ''), CHAR(10), '')) LIKE ?",
+                ['%'.$needle.'%']
+            )
+            ->orderBy('id')
+            ->get();
+
+        foreach ($details as $detail) {
+            if (! $this->detailListsSerial($detail, $needle)) {
+                continue;
+            }
+
+            $remaining = (int) $detail->quantity - (int) $detail->qty_baik - (int) $detail->qty_reture - (int) $detail->qty_pending;
+            if ($remaining <= 0) {
+                continue;
+            }
+
+            $alreadyLinked = $detail->units()
+                ->where('purchase_id', $detail->purchase_id)
+                ->get()
+                ->contains(fn (ProductUnit $unit) => $this->serialKey((string) $unit->serial_number) === $needle);
+            if ($alreadyLinked) {
+                continue;
+            }
+
+            return $detail;
+        }
+
+        return null;
+    }
+
+    private function reattachUnitToPurchaseDetail(ProductUnit $unit, PurchaseDetail $detail): void
+    {
+        $target = $detail->purchase;
+        if (! $target) {
+            return;
+        }
+
+        $locationType = $target->warehouse_id ? Stock::LOCATION_WAREHOUSE : Stock::LOCATION_BRANCH;
+        $locationId = (int) ($target->warehouse_id ?? $target->branch_id);
+        $oldProductId = (int) $unit->product_id;
+        $oldLocationType = (string) $unit->location_type;
+        $oldLocationId = (int) $unit->location_id;
+        $product = Product::query()->find($detail->product_id);
+
+        $unit->update([
+            'product_id' => $detail->product_id,
+            'purchase_id' => $target->id,
+            'purchase_detail_id' => $detail->id,
+            'location_type' => $locationType,
+            'location_id' => $locationId,
+            'status' => ProductUnit::STATUS_NOT_IN_STOCK,
+            'check_status' => ProductUnit::CHECK_UNCHECKED,
+            'checked_at' => null,
+            'checked_by' => null,
+            'harga_hpp' => round((float) $detail->unit_price, 2),
+            'harga_jual' => $product && (float) $product->selling_price > 0
+                ? round((float) $product->selling_price, 2)
+                : $unit->harga_jual,
+            'received_date' => $target->purchase_date?->toDateString() ?? $unit->received_date,
+        ]);
+
+        if (Schema::hasColumn('product_units', 'previous_purchase_id')) {
+            $unit->update([
+                'previous_purchase_id' => null,
+                'previous_purchase_detail_id' => null,
+            ]);
+        }
+
+        if ($product && ! $product->is_active) {
+            $product->update(['is_active' => true]);
+        }
+
+        $this->stockMutationService->recalculateStockQuantityIfExists($oldProductId, $oldLocationType, $oldLocationId);
+        if ($oldProductId !== (int) $detail->product_id || $oldLocationType !== $locationType || $oldLocationId !== $locationId) {
+            $this->stockMutationService->recalculateStockQuantityIfExists((int) $detail->product_id, $locationType, $locationId);
+        }
+    }
+
+    private function detailListsSerial(PurchaseDetail $detail, string $needle): bool
+    {
+        $text = (string) $detail->serial_numbers;
+        $parts = preg_split('/[\r\n,]+/', $text) ?: [];
+        foreach ($parts as $part) {
+            if ($this->serialKey((string) $part) === $needle) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function serialKey(string $serial): string
+    {
+        $normalized = strtoupper(trim($serial));
+
+        return preg_replace('/[^A-Z0-9]/', '', $normalized) ?? '';
     }
 
     private function createCashFlowForPayment(Purchase $purchase, PurchasePayment $payment, ?int $userId): void

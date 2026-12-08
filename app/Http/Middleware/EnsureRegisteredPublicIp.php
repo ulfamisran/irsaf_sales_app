@@ -2,9 +2,7 @@
 
 namespace App\Http\Middleware;
 
-use App\Services\UserPublicIpAccess;
-use App\Support\ClientIp;
-use App\Support\DeviceIpCheck;
+use App\Services\DeviceCredentialService;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -26,24 +24,22 @@ class EnsureRegisteredPublicIp
     ];
 
     public function __construct(
-        private UserPublicIpAccess $access
+        private DeviceCredentialService $devices
     ) {}
 
     public function handle(Request $request, Closure $next): Response
     {
-        if (! DeviceIpCheck::enabled() || in_array($request->method(), ['GET', 'HEAD', 'OPTIONS'], true) || ! $this->guardsTransaction($request)) {
+        if (! $this->devices->enforced() || in_array($request->method(), ['GET', 'HEAD', 'OPTIONS'], true) || ! $this->guardsTransaction($request)) {
             return $next($request);
         }
 
         $user = $request->user();
-        $ip = ClientIp::resolve($request);
-        if (! $user || $this->access->allows($user, $ip)) {
+        $device = $user ? $this->devices->authenticate($user, $request) : null;
+        if (! $user || $user->isStrictSuperAdmin() || $device?->isApproved()) {
             return $next($request);
         }
 
-        $message = __('Perangkat ini tidak terdaftar untuk mencatat transaksi. IP publik saat ini: :ip', [
-            'ip' => $ip ?: __('tidak dikenali'),
-        ]);
+        $message = __('Perangkat ini belum terdaftar untuk mencatat transaksi.');
 
         if ($request->expectsJson()) {
             return response()->json(['message' => $message], 403);
