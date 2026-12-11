@@ -71,10 +71,31 @@ class MutasiDanaController extends Controller
             $query->whereDate('transaction_date', '<=', $request->date_to);
         }
 
+        $status = (string) $request->query('status', 'all');
+        if (! in_array($status, ['all', 'active', 'cancelled'], true)) {
+            $status = 'all';
+        }
+
+        $reversalExpenseCategoryId = ExpenseCategory::query()->where('code', 'REVERSAL')->value('id');
+        if ($hasReferenceIdColumn && $reversalExpenseCategoryId && $status !== 'all') {
+            $cancelledExists = function ($q) use ($reversalExpenseCategoryId) {
+                $q->select(DB::raw(1))
+                    ->from('cash_flows as rev')
+                    ->whereColumn('rev.reference_id', 'cash_flows.id')
+                    ->where('rev.reference_type', CashFlow::REFERENCE_MUTASI_DANA)
+                    ->where('rev.type', CashFlow::TYPE_OUT)
+                    ->where('rev.expense_category_id', $reversalExpenseCategoryId);
+            };
+            if ($status === 'cancelled') {
+                $query->whereExists($cancelledExists);
+            } else {
+                $query->whereNotExists($cancelledExists);
+            }
+        }
+
         $records = $query->paginate(20)->withQueryString();
 
         $outIds = $records->pluck('id')->all();
-        $reversalExpenseCategoryId = ExpenseCategory::query()->where('code', 'REVERSAL')->value('id');
         $inRecords = (! empty($outIds) && $hasReferenceIdColumn)
             ? CashFlow::with('paymentMethod')
                 ->where(function ($q) {
@@ -108,7 +129,8 @@ class MutasiDanaController extends Controller
             'warehouses',
             'canFilterLocation',
             'filterLocked',
-            'locationLabel'
+            'locationLabel',
+            'status'
         ));
     }
 

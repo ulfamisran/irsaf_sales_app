@@ -63,6 +63,14 @@
                         <label class="block text-sm font-medium text-slate-700 mb-1">{{ __('Sampai Tanggal') }}</label>
                         <input type="date" name="date_to" value="{{ request('date_to') }}" class="rounded-lg border border-slate-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500">
                     </div>
+                    <div class="min-w-[160px]">
+                        <label class="block text-sm font-medium text-slate-700 mb-1">{{ __('Status') }}</label>
+                        <select name="status" class="w-full rounded-lg border border-slate-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm">
+                            <option value="all" @selected(($status ?? 'all') === 'all')>{{ __('Semua') }}</option>
+                            <option value="active" @selected(($status ?? 'all') === 'active')>{{ __('Aktif') }}</option>
+                            <option value="cancelled" @selected(($status ?? 'all') === 'cancelled')>{{ __('Dibatalkan') }}</option>
+                        </select>
+                    </div>
                     <div class="flex gap-2">
                         <button type="submit" class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700">
                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
@@ -80,6 +88,7 @@
                 <table class="min-w-full divide-y divide-gray-200">
                     <thead>
                         <tr>
+                            <th class="px-4 py-3 text-left text-xs font-medium text-slate-500 uppercase">{{ __('ID') }}</th>
                             <th class="px-4 py-3 text-left text-xs font-medium text-slate-500 uppercase">{{ __('Tanggal') }}</th>
                             <th class="px-4 py-3 text-left text-xs font-medium text-slate-500 uppercase">{{ __('Lokasi') }}</th>
                             <th class="px-4 py-3 text-left text-xs font-medium text-slate-500 uppercase">{{ __('Dana Asal') }}</th>
@@ -98,6 +107,7 @@
                                 $isCancelled = in_array((int) $rec->id, $cancelledOutIds ?? [], true);
                             @endphp
                             <tr class="hover:bg-slate-50/50">
+                                <td class="px-4 py-3 text-sm font-medium text-slate-700">#{{ $rec->id }}</td>
                                 <td class="px-4 py-3 text-sm">{{ $rec->transaction_date->format('d/m/Y') }}</td>
                                 <td class="px-4 py-3 text-sm">
                                     @if ($rec->warehouse_id)
@@ -133,7 +143,7 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="9" class="px-4 py-12 text-center text-slate-500">{{ __('Belum ada riwayat mutasi dana.') }}</td>
+                                <td colspan="10" class="px-4 py-12 text-center text-slate-500">{{ __('Belum ada riwayat mutasi dana.') }}</td>
                             </tr>
                         @endforelse
                     </tbody>

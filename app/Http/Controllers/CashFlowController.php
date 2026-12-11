@@ -478,6 +478,12 @@ class CashFlowController extends Controller
             abort(404);
         }
 
+        if (in_array($cashFlow->reference_type, [CashFlow::REFERENCE_MUTASI_DANA, CashFlow::REFERENCE_SETOR_TUNAI], true)) {
+            return redirect()
+                ->route('cash-flows.out.index')
+                ->with('error', __('Mutasi dana tidak boleh dihapus dari kas keluar. Batalkan lewat menu Mutasi Dana.'));
+        }
+
         $cashFlow->delete();
 
         return redirect()->route('cash-flows.out.index')->with('success', __('Pengeluaran berhasil dihapus.'));

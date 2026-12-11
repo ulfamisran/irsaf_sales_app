@@ -1,7 +1,12 @@
 <x-app-layout>
     <x-slot name="title">{{ __('Permintaan Perangkat') }}</x-slot>
     <x-slot name="header">
-        <h2 class="font-semibold text-xl text-slate-800 leading-tight">{{ __('Permintaan Perangkat') }}</h2>
+        <div class="flex flex-wrap items-center justify-between gap-3">
+            <h2 class="font-semibold text-xl text-slate-800 leading-tight">{{ __('Permintaan Perangkat') }}</h2>
+            <a href="{{ route('user-devices.index') }}" class="inline-flex items-center rounded-lg bg-slate-100 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-200">
+                {{ __('Perangkat User') }}
+            </a>
+        </div>
     </x-slot>
 
     <div class="max-w-6xl mx-auto">

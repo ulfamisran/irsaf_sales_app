@@ -31,6 +31,7 @@ use App\Http\Controllers\MovementHistoryController;
 use App\Http\Controllers\StockUnitController;
 use App\Http\Controllers\DeviceIpCheckController;
 use App\Http\Controllers\DeviceRegistrationRequestController;
+use App\Http\Controllers\UserDeviceController;
 use App\Http\Controllers\UserManagementController;
 use App\Http\Controllers\WarehouseController;
 use App\Http\Controllers\AdminTransactionUpdateController;
@@ -158,6 +159,7 @@ Route::middleware(['auth'])->group(function () {
     Route::get('pengaturan-ip-perangkat', [DeviceIpCheckController::class, 'edit'])->name('device-ip-check.edit');
     Route::put('pengaturan-ip-perangkat', [DeviceIpCheckController::class, 'update'])->name('device-ip-check.update');
 
+    Route::get('perangkat-user', [UserDeviceController::class, 'index'])->name('user-devices.index');
     Route::get('permintaan-perangkat', [DeviceRegistrationRequestController::class, 'index'])->name('device-requests.index');
     Route::post('permintaan-perangkat/{userDevice}/setujui', [DeviceRegistrationRequestController::class, 'approve'])->name('device-requests.approve');
     Route::post('permintaan-perangkat/{userDevice}/tolak', [DeviceRegistrationRequestController::class, 'reject'])->name('device-requests.reject');

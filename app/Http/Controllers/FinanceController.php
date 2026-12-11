@@ -573,6 +573,13 @@ class FinanceController extends Controller
                     ->get();
                 $cashFlowRows = $cashFlowRows->merge($pairedSaleRows)->unique('id')->values();
             }
+
+            $cashFlowRows = $this->appendMutasiDanaCancelPairs(
+                $cashFlowRows,
+                $branchId,
+                $warehouseId,
+                $cashFlowBaseQuery
+            );
         }
 
         // Pemetaan sale_payment untuk legacy cash flow sale IN yang payment_method_id-nya null.
@@ -972,7 +979,7 @@ class FinanceController extends Controller
 
         $transactions = collect();
 
-        $cashFlowBaseQuery = CashFlow::with(['expenseCategory', 'paymentMethod'])
+        $cashFlowBaseQuery = CashFlow::with(['expenseCategory', 'incomeCategory', 'paymentMethod'])
             ->when($isTunaiKas, function ($q) use ($tunaiPaymentMethodIds) {
                 $tunaiPaymentMethodIds = array_values(array_unique(array_filter($tunaiPaymentMethodIds, fn ($id) => (int) $id > 0)));
                 if ($tunaiPaymentMethodIds === []) {
@@ -1103,9 +1110,17 @@ class FinanceController extends Controller
                     ->unique('id')
                     ->values();
             }
+
+            $cashFlows = $this->appendMutasiDanaCancelPairs(
+                $cashFlows,
+                $branchId,
+                $warehouseId,
+                $cashFlowBaseQuery
+            );
         }
         foreach ($cashFlows as $row) {
             $transactions->push((object) [
+                'id' => (int) $row->id,
                 'transaction_date' => $row->transaction_date->toDateString(),
                 'reference' => $row->reference_id,
                 'description' => $row->description ?? (optional($row->expenseCategory)->name ?? 'Transaksi'),
@@ -1167,7 +1182,10 @@ class FinanceController extends Controller
             }
         }
 
-        $transactions = $transactions->sort(function ($a, $b) use ($cancelledReferenceMap) {
+        $cancelledMutasiRoots = $this->cancelledMutasiDanaRootIds($cashFlows);
+        $mutasiRootByCashFlowId = $this->mutasiDanaRootByCashFlowId($cashFlows);
+
+        $transactions = $transactions->sort(function ($a, $b) use ($cancelledReferenceMap, $cancelledMutasiRoots, $mutasiRootByCashFlowId) {
             $aDate = (string) ($a->transaction_date ?? '');
             $bDate = (string) ($b->transaction_date ?? '');
             if ($aDate !== $bDate) {
@@ -1178,14 +1196,23 @@ class FinanceController extends Controller
             $bRefType = (string) ($b->reference_type ?? '');
             $aRefId = (int) ($a->reference_id ?? 0);
             $bRefId = (int) ($b->reference_id ?? 0);
-            $aIsCancelledRef = ! empty($cancelledReferenceMap[$aRefType . ':' . $aRefId]);
-            $bIsCancelledRef = ! empty($cancelledReferenceMap[$bRefType . ':' . $bRefId]);
+            $aMutasiRoot = $mutasiRootByCashFlowId[(int) ($a->id ?? 0)] ?? null;
+            $bMutasiRoot = $mutasiRootByCashFlowId[(int) ($b->id ?? 0)] ?? null;
+            $aIsCancelledRef = ! empty($cancelledReferenceMap[$aRefType . ':' . $aRefId])
+                || ($aMutasiRoot !== null && isset($cancelledMutasiRoots[$aMutasiRoot]));
+            $bIsCancelledRef = ! empty($cancelledReferenceMap[$bRefType . ':' . $bRefId])
+                || ($bMutasiRoot !== null && isset($cancelledMutasiRoots[$bMutasiRoot]));
 
-            if ($aIsCancelledRef && $bIsCancelledRef && $aRefType === $bRefType && $aRefId === $bRefId) {
-                if (($a->type ?? '') === ($b->type ?? '')) {
-                    return 0;
+            if ($aIsCancelledRef && $bIsCancelledRef) {
+                $sameSalePair = $aRefType === $bRefType && $aRefId === $bRefId && $aRefId > 0;
+                $sameMutasiPair = $aMutasiRoot !== null && $aMutasiRoot === $bMutasiRoot;
+                if ($sameSalePair || $sameMutasiPair) {
+                    if (($a->type ?? '') === ($b->type ?? '')) {
+                        return 0;
+                    }
+
+                    return ($a->type ?? '') === CashFlow::TYPE_IN ? -1 : 1;
                 }
-                return ($a->type ?? '') === CashFlow::TYPE_IN ? -1 : 1;
             }
 
             $aTypeOrder = strtoupper((string) ($a->type ?? '')) === 'IN' ? 0 : 1;
@@ -1200,8 +1227,11 @@ class FinanceController extends Controller
         foreach ($transactions as $tx) {
             $refType = (string) ($tx->reference_type ?? '');
             $refId = (int) ($tx->reference_id ?? 0);
-            $tx->is_cancel_pair = ! empty($cancelledReferenceMap[$refType . ':' . $refId])
-                && in_array(($tx->type ?? ''), [CashFlow::TYPE_IN, CashFlow::TYPE_OUT], true);
+            $mutasiRoot = $mutasiRootByCashFlowId[(int) ($tx->id ?? 0)] ?? null;
+            $tx->is_cancel_pair = (
+                ! empty($cancelledReferenceMap[$refType . ':' . $refId])
+                || ($mutasiRoot !== null && isset($cancelledMutasiRoots[$mutasiRoot]))
+            ) && in_array(($tx->type ?? ''), [CashFlow::TYPE_IN, CashFlow::TYPE_OUT], true);
         }
         $runningBalance = 0.0;
         foreach ($transactions as $tx) {
@@ -1473,6 +1503,192 @@ class FinanceController extends Controller
         }
 
         return $bank . '|' . $rek;
+    }
+
+    /**
+     * Tarik pasangan mutasi dana/setor tunai lintas tanggal untuk kas yang sedang dilihat.
+     * Graph reference_id mutasi berbeda dari sale: OUT awal (null), IN tujuan (root),
+     * reversal sumber (menunjuk IN tujuan), reversal tujuan (menunjuk OUT awal).
+     *
+     * @param  \Illuminate\Support\Collection<int, CashFlow>  $cashFlows
+     * @param  \Illuminate\Database\Eloquent\Builder  $cashFlowBaseQuery
+     * @return \Illuminate\Support\Collection<int, CashFlow>
+     */
+    private function appendMutasiDanaCancelPairs($cashFlows, ?int $branchId, ?int $warehouseId, $cashFlowBaseQuery)
+    {
+        $types = [CashFlow::REFERENCE_MUTASI_DANA, CashFlow::REFERENCE_SETOR_TUNAI];
+        $seed = $cashFlows->filter(fn ($row) => in_array($row->reference_type, $types, true));
+        if ($seed->isEmpty()) {
+            return $cashFlows;
+        }
+
+        $frontier = $seed->pluck('id')
+            ->merge($seed->pluck('reference_id'))
+            ->filter()
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        $seen = [];
+        for ($hop = 0; $hop < 5; $hop++) {
+            $frontier = array_values(array_diff($frontier, array_keys($seen)));
+            if ($frontier === []) {
+                break;
+            }
+            foreach ($frontier as $id) {
+                $seen[$id] = true;
+            }
+
+            $rows = CashFlow::query()
+                ->whereIn('reference_type', $types)
+                ->when($branchId, fn ($q) => $q->where('branch_id', $branchId))
+                ->when($warehouseId, fn ($q) => $q->where('warehouse_id', $warehouseId))
+                ->where(function ($q) use ($frontier) {
+                    $q->whereIn('id', $frontier)->orWhereIn('reference_id', $frontier);
+                })
+                ->get(['id', 'reference_id']);
+
+            $next = [];
+            foreach ($rows as $row) {
+                $next[] = (int) $row->id;
+                if ($row->reference_id) {
+                    $next[] = (int) $row->reference_id;
+                }
+            }
+            $frontier = array_values(array_unique($next));
+        }
+
+        $relatedIds = array_map('intval', array_keys($seen));
+        if ($relatedIds === []) {
+            return $cashFlows;
+        }
+
+        $paired = (clone $cashFlowBaseQuery)
+            ->whereIn('id', $relatedIds)
+            ->get();
+
+        return $cashFlows->merge($paired)->unique('id')->values();
+    }
+
+    /**
+     * @param  \Illuminate\Support\Collection<int, CashFlow>  $cashFlows
+     * @return array<int, true>
+     */
+    private function cancelledMutasiDanaRootIds($cashFlows): array
+    {
+        $types = [CashFlow::REFERENCE_MUTASI_DANA, CashFlow::REFERENCE_SETOR_TUNAI];
+        $reversalExpenseIds = ExpenseCategory::query()
+            ->where('code', 'REVERSAL')
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+        if ($reversalExpenseIds === []) {
+            return [];
+        }
+
+        $roots = [];
+        foreach ($cashFlows as $row) {
+            if (! in_array($row->reference_type, $types, true)) {
+                continue;
+            }
+            if ($row->type !== CashFlow::TYPE_OUT || ! $row->reference_id) {
+                continue;
+            }
+            if (! in_array((int) $row->expense_category_id, $reversalExpenseIds, true)) {
+                continue;
+            }
+            $roots[(int) $row->reference_id] = true;
+        }
+
+        if ($roots === []) {
+            $candidateRoots = [];
+            foreach ($cashFlows as $row) {
+                if (! in_array($row->reference_type, $types, true)) {
+                    continue;
+                }
+                if ($row->type === CashFlow::TYPE_OUT && $row->reference_id === null) {
+                    $candidateRoots[(int) $row->id] = true;
+                } elseif ($row->reference_id) {
+                    $candidateRoots[(int) $row->reference_id] = true;
+                }
+            }
+            if ($candidateRoots !== []) {
+                foreach (CashFlow::query()
+                    ->whereIn('reference_type', $types)
+                    ->where('type', CashFlow::TYPE_OUT)
+                    ->whereIn('expense_category_id', $reversalExpenseIds)
+                    ->whereIn('reference_id', array_keys($candidateRoots))
+                    ->pluck('reference_id') as $rootId
+                ) {
+                    $roots[(int) $rootId] = true;
+                }
+            }
+        }
+
+        return $roots;
+    }
+
+    /**
+     * @param  \Illuminate\Support\Collection<int, CashFlow>  $cashFlows
+     * @return array<int, int> cash_flow_id => root_out_id
+     */
+    private function mutasiDanaRootByCashFlowId($cashFlows): array
+    {
+        $types = [CashFlow::REFERENCE_MUTASI_DANA, CashFlow::REFERENCE_SETOR_TUNAI];
+        $destInToRoot = [];
+        $unresolvedDestInIds = [];
+
+        foreach ($cashFlows as $row) {
+            if (! in_array($row->reference_type, $types, true)) {
+                continue;
+            }
+            if ($row->type !== CashFlow::TYPE_IN || ! $row->reference_id) {
+                continue;
+            }
+            $incomeCode = optional($row->incomeCategory)->code;
+            if ($incomeCode === 'REVERSAL') {
+                $unresolvedDestInIds[(int) $row->reference_id] = true;
+                continue;
+            }
+            $destInToRoot[(int) $row->id] = (int) $row->reference_id;
+        }
+
+        $missingDestIds = array_values(array_diff(array_keys($unresolvedDestInIds), array_keys($destInToRoot)));
+        if ($missingDestIds !== []) {
+            foreach (CashFlow::query()
+                ->whereIn('id', $missingDestIds)
+                ->whereIn('reference_type', $types)
+                ->where('type', CashFlow::TYPE_IN)
+                ->get(['id', 'reference_id']) as $destIn
+            ) {
+                if ($destIn->reference_id) {
+                    $destInToRoot[(int) $destIn->id] = (int) $destIn->reference_id;
+                }
+            }
+        }
+
+        $map = [];
+        foreach ($cashFlows as $row) {
+            if (! in_array($row->reference_type, $types, true)) {
+                continue;
+            }
+            $id = (int) $row->id;
+            if ($row->type === CashFlow::TYPE_OUT && $row->reference_id === null) {
+                $map[$id] = $id;
+                continue;
+            }
+            if ($row->type === CashFlow::TYPE_OUT && $row->reference_id) {
+                $map[$id] = (int) $row->reference_id;
+                continue;
+            }
+            if ($row->type === CashFlow::TYPE_IN && $row->reference_id) {
+                $refId = (int) $row->reference_id;
+                $map[$id] = $destInToRoot[$refId] ?? $refId;
+            }
+        }
+
+        return $map;
     }
 }
 
