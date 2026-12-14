@@ -57,10 +57,11 @@ class UnitReturnController extends Controller
     {
         $user = $request->user();
         $unit = null;
-        if ($request->filled('unit_id')) {
+        $unitId = (int) ($request->input('unit_id') ?: $request->old('product_unit_id') ?: 0);
+        if ($unitId > 0) {
             $unit = ProductUnit::query()
                 ->with(['product.category', 'warehouse', 'branch', 'purchase'])
-                ->findOrFail((int) $request->unit_id);
+                ->findOrFail($unitId);
             $this->assertCanAccessUnit($user, $unit);
         }
 
@@ -100,7 +101,7 @@ class UnitReturnController extends Controller
             'payment_methods' => $this->paymentMethodsForUnit($unit)->map(fn (PaymentMethod $pm) => [
                 'id' => $pm->id,
                 'label' => $pm->display_label,
-                'saldo' => round(($this->saldoMapForUnit($unit)[$pm->id] ?? 0), 2),
+                'saldo' => (float) ($this->saldoMapForUnit($unit)[$pm->id] ?? 0),
             ])->values(),
         ]);
     }
@@ -188,9 +189,10 @@ class UnitReturnController extends Controller
         return PaymentMethod::query()
             ->where('is_active', true)
             ->forLocation($branchId, $warehouseId)
-            ->orderByRaw("CASE WHEN LOWER(jenis_pembayaran) LIKE '%tunai%' THEN 0 ELSE 1 END")
+            ->orderBy('jenis_pembayaran')
             ->orderBy('nama_bank')
-            ->get();
+            ->orderBy('atas_nama_bank')
+            ->get(['id', 'jenis_pembayaran', 'nama_bank', 'atas_nama_bank', 'no_rekening', 'branch_id', 'warehouse_id', 'is_active']);
     }
 
     /**

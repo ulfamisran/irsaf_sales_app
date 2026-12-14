@@ -103,9 +103,9 @@ class ProductUnitReturn extends Model
     public function fundAdjustmentLabel(): string
     {
         return match ($this->fund_adjustment) {
-            self::FUND_PAY_DISTRIBUTOR => 'Tambah bayar ke distributor',
-            self::FUND_RECEIVE_REFUND => 'Terima pengurangan dana dari distributor',
-            default => 'Tanpa penyesuaian kas',
+            self::FUND_PAY_DISTRIBUTOR => 'Tambah Bayar Ke Distributor',
+            self::FUND_RECEIVE_REFUND => 'Terima Pengurangan Dana Dari Distributor',
+            default => 'Tanpa Penyesuaian Kas',
         };
     }
 
@@ -115,9 +115,9 @@ class ProductUnitReturn extends Model
     public static function fundAdjustmentOptions(): array
     {
         return [
-            self::FUND_NONE => 'Tanpa penyesuaian kas',
-            self::FUND_PAY_DISTRIBUTOR => 'Tambah bayar ke distributor (kas keluar)',
-            self::FUND_RECEIVE_REFUND => 'Terima pengurangan dana dari distributor (kas masuk)',
+            self::FUND_NONE => 'Tanpa Penyesuaian Kas',
+            self::FUND_PAY_DISTRIBUTOR => 'Tambah Bayar Ke Distributor (Kas Keluar)',
+            self::FUND_RECEIVE_REFUND => 'Terima Pengurangan Dana Dari Distributor (Kas Masuk)',
         ];
     }
 }
