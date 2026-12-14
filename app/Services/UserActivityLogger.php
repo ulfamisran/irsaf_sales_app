@@ -17,6 +17,7 @@ use App\Models\IncomeCategory;
 use App\Models\PaymentMethod;
 use App\Models\Product;
 use App\Models\ProductUnit;
+use App\Models\ProductUnitSkuTransfer;
 use App\Models\Purchase;
 use App\Models\Rental;
 use App\Models\Sale;
@@ -223,6 +224,12 @@ class UserActivityLogger
             $distributionId = StockMutation::query()->whereKey($id)->value('distribution_id');
             if ($distributionId && Route::has('stock-mutations.show')) {
                 return route('stock-mutations.show', $distributionId);
+            }
+        }
+        if ($id && $log->reference_type === ProductUnitSkuTransfer::class) {
+            $unitId = ProductUnitSkuTransfer::query()->whereKey($id)->value('product_unit_id');
+            if ($unitId && Route::has('stock-units.show')) {
+                return route('stock-units.show', $unitId);
             }
         }
         $route = $this->routeForReference($log->reference_type, $id);
@@ -464,6 +471,7 @@ class UserActivityLogger
             'purchases.' => Purchase::class,
             'stock-mutations.' => Distribution::class,
             'products.units.' => ProductUnit::class,
+            'unit-sku-transfers.' => ProductUnitSkuTransfer::class,
             'products.' => Product::class,
             'customers.' => Customer::class,
             'categories.' => Category::class,
@@ -547,6 +555,7 @@ class UserActivityLogger
             Purchase::class => 'purchases.show',
             Product::class => 'products.show',
             ProductUnit::class => 'stock-units.show',
+            ProductUnitSkuTransfer::class => 'stock-units.show',
             Customer::class => 'customers.edit',
             Branch::class => 'branches.edit',
             Warehouse::class => 'warehouses.edit',
@@ -681,6 +690,14 @@ class UserActivityLogger
             };
 
             return $this->withDocument($verb, $subject);
+        }
+
+        if (str_starts_with($route, 'unit-sku-transfers')) {
+            $label = $model instanceof ProductUnitSkuTransfer
+                ? trim($model->serial_number.' · '.$model->from_sku.' → '.$model->to_sku)
+                : $subject;
+
+            return $this->withDocument('Pindah SKU Unit', $label);
         }
 
         if (str_contains($route, '.proofs.store')) {

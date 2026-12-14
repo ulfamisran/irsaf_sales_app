@@ -121,5 +121,10 @@ class ProductUnit extends Model
     {
         return $this->hasMany(ProductUnitChangeLog::class)->orderByDesc('changed_at')->orderByDesc('id');
     }
+
+    public function skuTransfers(): HasMany
+    {
+        return $this->hasMany(ProductUnitSkuTransfer::class)->orderByDesc('transferred_at')->orderByDesc('id');
+    }
 }
 

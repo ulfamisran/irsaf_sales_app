@@ -29,6 +29,7 @@ use App\Http\Controllers\StockMonitoringController;
 use App\Http\Controllers\StockInOutController;
 use App\Http\Controllers\MovementHistoryController;
 use App\Http\Controllers\StockUnitController;
+use App\Http\Controllers\UnitSkuTransferController;
 use App\Http\Controllers\DeviceIpCheckController;
 use App\Http\Controllers\DeviceRegistrationRequestController;
 use App\Http\Controllers\UserDeviceController;
@@ -263,6 +264,18 @@ Route::middleware(['auth', 'module.access', 'public.ip'])->group(function () {
     Route::get('stock-units/{unit}', [StockUnitController::class, 'show'])
         ->middleware('role:admin_cabang,admin_gudang,super_admin,admin_pusat')
         ->name('stock-units.show');
+
+    Route::get('unit-sku-transfers', [UnitSkuTransferController::class, 'index'])
+        ->name('unit-sku-transfers.index');
+    Route::get('unit-sku-transfers/create', [UnitSkuTransferController::class, 'create'])
+        ->name('unit-sku-transfers.create');
+    Route::get('unit-sku-transfers/find-unit', [UnitSkuTransferController::class, 'findUnit'])
+        ->name('unit-sku-transfers.find-unit');
+    Route::get('unit-sku-transfers/search-products', [UnitSkuTransferController::class, 'searchProducts'])
+        ->name('unit-sku-transfers.search-products');
+    Route::post('unit-sku-transfers', [UnitSkuTransferController::class, 'store'])
+        ->name('unit-sku-transfers.store');
+
     Route::get('stock-monitoring', [StockMonitoringController::class, 'index'])
         ->middleware('role:admin_cabang,admin_gudang,super_admin,admin_pusat')
         ->name('stock-monitoring.index');

@@ -194,7 +194,17 @@ class StockUnitController extends Controller
     public function show(Request $request, ProductUnit $unit): View
     {
         $user = $request->user();
-        $unit->load(['product.category', 'product.distributor', 'warehouse', 'branch', 'user', 'changeLogs.user']);
+        $unit->load([
+            'product.category',
+            'product.distributor',
+            'warehouse',
+            'branch',
+            'user',
+            'changeLogs.user',
+            'skuTransfers.user',
+            'skuTransfers.fromProduct',
+            'skuTransfers.toProduct',
+        ]);
 
         if (! $user->isSuperAdminOrAdminPusat()) {
             if ($user->hasAnyRole([Role::ADMIN_CABANG, Role::KASIR, Role::KEPALA_CABANG]) && $user->branch_id) {

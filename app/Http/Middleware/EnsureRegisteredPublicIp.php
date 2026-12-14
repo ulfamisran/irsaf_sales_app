@@ -21,6 +21,7 @@ class EnsureRegisteredPublicIp
         'purchase-receiving.',
         'mutasi-dana.',
         'saldo-adjustment.',
+        'unit-sku-transfers.',
     ];
 
     public function __construct(

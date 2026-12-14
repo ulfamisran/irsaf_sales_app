@@ -10,6 +10,9 @@
                 @if (auth()->user()?->isSuperAdminOrAdminPusat() && $unit->product)
                     <x-icon-btn-edit :href="route('products.units.edit', [$unit->product, $unit])" :label="__('Update Unit')" />
                 @endif
+                @if (auth()->user()?->canModule('unit-sku-transfers', 'create') && \Illuminate\Support\Facades\Route::has('unit-sku-transfers.create'))
+                    <a href="{{ route('unit-sku-transfers.create', ['unit_id' => $unit->id]) }}" class="inline-flex items-center px-3 py-2 rounded-lg bg-amber-600 text-white text-sm font-medium hover:bg-amber-700">{{ __('Pindah SKU') }}</a>
+                @endif
                 <a href="{{ route('stock-units.movement', ['mode' => 'serial', 'q' => $unit->serial_number]) }}" class="inline-flex items-center px-3 py-2 rounded-lg bg-indigo-600 text-white text-sm font-medium">{{ __('Riwayat Pergerakan') }}</a>
                 <x-icon-btn-back :href="route('stock-units.index')" :label="__('Kembali')" />
             </div>
@@ -144,6 +147,40 @@
                 @else
                     <p class="text-slate-500">{{ __('Belum ada informasi penjualan untuk unit ini.') }}</p>
                 @endif
+            </div>
+        </div>
+
+        <div class="card-modern overflow-hidden mt-6">
+            <div class="px-6 py-4 border-b border-slate-100">
+                <h3 class="text-sm font-semibold text-slate-700">{{ __('Riwayat Perubahan SKU') }}</h3>
+            </div>
+            <div class="p-6 overflow-x-auto">
+                <table class="min-w-full divide-y divide-gray-200 text-sm">
+                    <thead>
+                        <tr>
+                            <th class="px-3 py-2 text-left text-xs font-medium text-slate-500 uppercase">{{ __('Tanggal') }}</th>
+                            <th class="px-3 py-2 text-left text-xs font-medium text-slate-500 uppercase">{{ __('Dari SKU') }}</th>
+                            <th class="px-3 py-2 text-left text-xs font-medium text-slate-500 uppercase">{{ __('Ke SKU') }}</th>
+                            <th class="px-3 py-2 text-left text-xs font-medium text-slate-500 uppercase">{{ __('Alasan') }}</th>
+                            <th class="px-3 py-2 text-left text-xs font-medium text-slate-500 uppercase">{{ __('User') }}</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-200">
+                        @forelse ($unit->skuTransfers as $transfer)
+                            <tr>
+                                <td class="px-3 py-2 whitespace-nowrap">{{ $transfer->transferred_at?->format('d/m/Y H:i') }}</td>
+                                <td class="px-3 py-2 text-rose-700">{{ $transfer->from_sku }}</td>
+                                <td class="px-3 py-2 text-emerald-700">{{ $transfer->to_sku }}</td>
+                                <td class="px-3 py-2">{{ $transfer->reason }}</td>
+                                <td class="px-3 py-2">{{ $transfer->user?->name ?? '-' }}</td>
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="5" class="px-3 py-8 text-center text-slate-500">{{ __('Belum ada riwayat perubahan SKU.') }}</td>
+                            </tr>
+                        @endforelse
+                    </tbody>
+                </table>
             </div>
         </div>
 

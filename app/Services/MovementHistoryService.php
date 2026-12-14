@@ -537,15 +537,27 @@ class MovementHistoryService
         }
         $logs = ProductUnitChangeLog::query()->with('user')->where('product_unit_id', $unit->id)->get();
         foreach ($logs as $log) {
-            $fields = implode(', ', array_keys((array) $log->changes));
+            $changes = (array) $log->changes;
+            $isSkuMove = isset($changes['sku']);
+            if ($isSkuMove) {
+                $fromSku = (string) ($changes['sku']['old'] ?? '-');
+                $toSku = (string) ($changes['sku']['new'] ?? '-');
+                $detail = $fromSku.' → '.$toSku.($log->reason ? ' · '.$log->reason : '');
+                $type = __('Perubahan SKU');
+                $document = 'PS-'.$log->id;
+            } else {
+                $detail = trim(implode(', ', array_keys($changes)).($log->reason ? ' · '.$log->reason : ''));
+                $type = __('Perubahan Unit');
+                $document = 'UB-'.$log->id;
+            }
             $this->push($events, $log->changed_at, 70, [
-                'type' => __('Perubahan Unit'),
-                'document' => 'UB-'.$log->id,
+                'type' => $type,
+                'document' => $document,
                 'actor' => $log->user?->name,
-                'detail' => trim($fields.($log->reason ? ' · '.$log->reason : '')),
+                'detail' => $detail,
                 'status' => __('Tercatat'),
                 'recorded_at' => $log->created_at,
-                'url' => null,
+                'url' => $this->url('stock-units.show', $unit->id),
             ]);
         }
     }

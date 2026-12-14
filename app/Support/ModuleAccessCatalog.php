@@ -66,6 +66,7 @@ class ModuleAccessCatalog
         ['slug' => 'incoming-goods', 'name' => 'Barang Masuk', 'group' => 'Stok', 'sort' => 130],
         ['slug' => 'stock-mutations', 'name' => 'Distribusi Barang', 'group' => 'Stok', 'sort' => 140],
         ['slug' => 'stock-units', 'name' => 'Daftar Unit', 'group' => 'Stok', 'sort' => 150],
+        ['slug' => 'unit-sku-transfers', 'name' => 'Pindah SKU Unit', 'group' => 'Stok', 'sort' => 155],
         ['slug' => 'stock-monitoring', 'name' => 'Monitoring Stok', 'group' => 'Stok', 'sort' => 160],
         ['slug' => 'stock-inout', 'name' => 'Mutasi Stok', 'group' => 'Stok', 'sort' => 170],
         ['slug' => 'damaged-goods', 'name' => 'Barang Rusak Cadangan', 'group' => 'Stok', 'sort' => 180],
@@ -118,6 +119,7 @@ class ModuleAccessCatalog
             'incoming-goods.' => 'incoming-goods',
             'stock-mutations.' => 'stock-mutations',
             'stock-units.' => 'stock-units',
+            'unit-sku-transfers.' => 'unit-sku-transfers',
             'stock-monitoring.' => 'stock-monitoring',
             'stock-inout.' => 'stock-inout',
             'damaged-goods.' => 'damaged-goods',
@@ -186,6 +188,56 @@ class ModuleAccessCatalog
     {
         self::syncModuleRows();
         self::backfillUnitExchangeAndAuthorizeGrants();
+        self::backfillUnitSkuTransferGrants();
+    }
+
+    /**
+     * Pastikan Super Admin & Admin Pusat punya akses awal modul Pindah SKU Unit.
+     * Role lain diatur lewat Kelola Akses Modul.
+     */
+    public static function backfillUnitSkuTransferGrants(): void
+    {
+        if (! Schema::hasTable('app_modules') || ! Schema::hasTable('role_module_permissions') || ! Schema::hasTable('roles')) {
+            return;
+        }
+
+        $moduleId = DB::table('app_modules')->where('slug', 'unit-sku-transfers')->value('id');
+        if (! $moduleId) {
+            return;
+        }
+
+        $roleIds = DB::table('roles')
+            ->whereIn('name', [Role::SUPER_ADMIN, Role::ADMIN_PUSAT])
+            ->pluck('id');
+        if ($roleIds->isEmpty()) {
+            return;
+        }
+
+        $now = now();
+        $rows = [];
+        foreach ($roleIds as $roleId) {
+            foreach (['select', 'create'] as $action) {
+                $exists = DB::table('role_module_permissions')
+                    ->where('role_id', $roleId)
+                    ->where('module_id', $moduleId)
+                    ->where('action', $action)
+                    ->exists();
+                if ($exists) {
+                    continue;
+                }
+                $rows[] = [
+                    'role_id' => $roleId,
+                    'module_id' => $moduleId,
+                    'action' => $action,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ];
+            }
+        }
+
+        foreach (array_chunk($rows, 100) as $chunk) {
+            DB::table('role_module_permissions')->insert($chunk);
+        }
     }
 
     private static function syncModuleRows(): void

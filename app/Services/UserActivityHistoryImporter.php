@@ -195,6 +195,7 @@ class UserActivityHistoryImporter
         return match ($action) {
             'product.create' => ['create', 'products'],
             'product.update', 'product_unit.update' => ['update', 'products'],
+            'product_unit.move_sku' => ['update', 'unit-sku-transfers'],
             'purchase.create' => ['create', 'purchases'],
             'purchase.update' => ['update', 'purchases'],
             'incoming_goods.create' => ['create', 'incoming-goods'],
