@@ -47,7 +47,7 @@
             // Modul operasional lokasi: sembunyikan jika user belum punya cabang/gudang.
             $locationModules = [
                 'purchases', 'purchase-receiving', 'incoming-goods', 'stock-mutations',
-                'stock-units', 'unit-sku-transfers', 'stock-monitoring', 'stock-inout', 'damaged-goods',
+                'stock-units', 'unit-sku-transfers', 'unit-returns', 'stock-monitoring', 'stock-inout', 'damaged-goods',
                 'sales', 'unit-exchanges', 'services', 'rentals',
                 'debts', 'cash-out', 'cash-out-external', 'cash-in', 'mutasi-dana',
                 'cash-flows', 'cash-monitoring', 'profit-loss', 'profit-loss-comparison',
@@ -141,13 +141,13 @@
                 @endif
 
                 <!-- Stok -->
-                @if ($see('purchases') || $see('purchase-receiving') || $see('incoming-goods') || $see('stock-mutations') || $see('stock-units') || $see('unit-sku-transfers') || $see('stock-monitoring') || $see('stock-inout') || $see('damaged-goods'))
+                @if ($see('purchases') || $see('purchase-receiving') || $see('incoming-goods') || $see('stock-mutations') || $see('stock-units') || $see('unit-sku-transfers') || $see('unit-returns') || $see('stock-monitoring') || $see('stock-inout') || $see('damaged-goods'))
                 @php
                     $receivingPending = ($user && $see('purchase-receiving'))
                         ? app(\App\Services\PurchaseReceivingService::class)->pendingCount($user)
                         : 0;
                 @endphp
-                <li x-data="{ open: {{ request()->routeIs('incoming-goods.*', 'purchases.*', 'purchase-receiving.*', 'stock-mutations.*', 'stock-units.*', 'unit-sku-transfers.*', 'stock-inout.*', 'stock-monitoring.*', 'damaged-goods.*') ? 'true' : 'false' }} }" class="pt-2">
+                <li x-data="{ open: {{ request()->routeIs('incoming-goods.*', 'purchases.*', 'purchase-receiving.*', 'stock-mutations.*', 'stock-units.*', 'unit-sku-transfers.*', 'unit-returns.*', 'stock-inout.*', 'stock-monitoring.*', 'damaged-goods.*') ? 'true' : 'false' }} }" class="pt-2">
                     <p class="px-3 mb-2 text-xs font-semibold text-gray-500 uppercase tracking-wider">Stok</p>
                     <button @click="open = !open" type="button" class="flex items-center justify-between w-full px-3 py-2.5 text-sm font-medium rounded-xl text-gray-300 hover:bg-white/5 hover:text-white transition-all duration-200 group">
                         <span class="flex items-center gap-3">
@@ -190,6 +190,9 @@
                         @endif
                         @if ($see('unit-sku-transfers') && \Illuminate\Support\Facades\Route::has('unit-sku-transfers.index'))
                             <li><x-sidebar-nav-link :href="route('unit-sku-transfers.index')" :active="request()->routeIs('unit-sku-transfers.*')">Pindah SKU Unit</x-sidebar-nav-link></li>
+                        @endif
+                        @if ($see('unit-returns') && \Illuminate\Support\Facades\Route::has('unit-returns.index'))
+                            <li><x-sidebar-nav-link :href="route('unit-returns.index')" :active="request()->routeIs('unit-returns.*')">Retur Unit</x-sidebar-nav-link></li>
                         @endif
                         @if ($see('stock-monitoring'))
                             <li><x-sidebar-nav-link :href="route('stock-monitoring.index')" :active="request()->routeIs('stock-monitoring.*')">Monitoring Stok</x-sidebar-nav-link></li>

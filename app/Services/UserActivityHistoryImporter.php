@@ -196,6 +196,7 @@ class UserActivityHistoryImporter
             'product.create' => ['create', 'products'],
             'product.update', 'product_unit.update' => ['update', 'products'],
             'product_unit.move_sku' => ['update', 'unit-sku-transfers'],
+            'product_unit.return' => ['create', 'unit-returns'],
             'purchase.create' => ['create', 'purchases'],
             'purchase.update' => ['update', 'purchases'],
             'incoming_goods.create' => ['create', 'incoming-goods'],

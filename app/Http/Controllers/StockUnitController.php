@@ -204,6 +204,9 @@ class StockUnitController extends Controller
             'skuTransfers.user',
             'skuTransfers.fromProduct',
             'skuTransfers.toProduct',
+            'unitReturns.user',
+            'unitReturns.paymentMethod',
+            'unitReturns.cancelUser',
         ]);
 
         if (! $user->isSuperAdminOrAdminPusat()) {

@@ -30,6 +30,7 @@ use App\Http\Controllers\StockInOutController;
 use App\Http\Controllers\MovementHistoryController;
 use App\Http\Controllers\StockUnitController;
 use App\Http\Controllers\UnitSkuTransferController;
+use App\Http\Controllers\UnitReturnController;
 use App\Http\Controllers\DeviceIpCheckController;
 use App\Http\Controllers\DeviceRegistrationRequestController;
 use App\Http\Controllers\UserDeviceController;
@@ -275,6 +276,17 @@ Route::middleware(['auth', 'module.access', 'public.ip'])->group(function () {
         ->name('unit-sku-transfers.search-products');
     Route::post('unit-sku-transfers', [UnitSkuTransferController::class, 'store'])
         ->name('unit-sku-transfers.store');
+
+    Route::get('unit-returns', [UnitReturnController::class, 'index'])
+        ->name('unit-returns.index');
+    Route::get('unit-returns/create', [UnitReturnController::class, 'create'])
+        ->name('unit-returns.create');
+    Route::get('unit-returns/find-unit', [UnitReturnController::class, 'findUnit'])
+        ->name('unit-returns.find-unit');
+    Route::post('unit-returns', [UnitReturnController::class, 'store'])
+        ->name('unit-returns.store');
+    Route::post('unit-returns/{unitReturn}/cancel', [UnitReturnController::class, 'cancel'])
+        ->name('unit-returns.cancel');
 
     Route::get('stock-monitoring', [StockMonitoringController::class, 'index'])
         ->middleware('role:admin_cabang,admin_gudang,super_admin,admin_pusat')

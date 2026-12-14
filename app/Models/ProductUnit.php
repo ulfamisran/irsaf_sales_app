@@ -126,5 +126,10 @@ class ProductUnit extends Model
     {
         return $this->hasMany(ProductUnitSkuTransfer::class)->orderByDesc('transferred_at')->orderByDesc('id');
     }
+
+    public function unitReturns(): HasMany
+    {
+        return $this->hasMany(ProductUnitReturn::class)->orderByDesc('returned_at')->orderByDesc('id');
+    }
 }
 

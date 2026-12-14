@@ -17,6 +17,7 @@ use App\Models\IncomeCategory;
 use App\Models\PaymentMethod;
 use App\Models\Product;
 use App\Models\ProductUnit;
+use App\Models\ProductUnitReturn;
 use App\Models\ProductUnitSkuTransfer;
 use App\Models\Purchase;
 use App\Models\Rental;
@@ -232,6 +233,12 @@ class UserActivityLogger
                 return route('stock-units.show', $unitId);
             }
         }
+        if ($id && $log->reference_type === ProductUnitReturn::class) {
+            $unitId = ProductUnitReturn::query()->whereKey($id)->value('product_unit_id');
+            if ($unitId && Route::has('stock-units.show')) {
+                return route('stock-units.show', $unitId);
+            }
+        }
         $route = $this->routeForReference($log->reference_type, $id);
         if ($route === null) {
             $route = $this->routeForName((string) $log->route_name);
@@ -252,11 +259,34 @@ class UserActivityLogger
      */
     private function subject(Request $request, Response $response, string $action): array
     {
-        $model = $this->modelFromRoute($request)
-            ?? $this->modelFromRedirect($response)
-            ?? $this->modelFromTouched((string) $request->route()?->getName());
+        $routeName = (string) $request->route()?->getName();
+        $preferred = $this->modelClassForRoute($routeName);
+        $model = $this->modelFromRoute($request);
+        if ($model === null) {
+            $touched = $this->modelFromTouched($routeName);
+            $redirect = $this->modelFromRedirect($response);
+            if ($preferred !== null) {
+                if ($touched instanceof $preferred) {
+                    $model = $touched;
+                } elseif ($redirect instanceof $preferred) {
+                    $model = $redirect;
+                } else {
+                    $model = $touched ?? $redirect;
+                }
+            } else {
+                $model = $touched ?? $redirect;
+            }
+        }
         if ($model === null && $action === UserActivityLog::CREATE) {
             $model = $this->recentModel($request);
+        }
+        // Prefer model kelas yang sesuai route (mis. Retur Unit → ProductUnitReturn),
+        // meski redirect mengarah ke detail unit.
+        if ($preferred !== null && $model !== null && ! ($model instanceof $preferred) && $action === UserActivityLog::CREATE) {
+            $recent = $this->recentModel($request);
+            if ($recent instanceof $preferred) {
+                $model = $recent;
+            }
         }
         if ($model === null) {
             return [null, null, '', null];
@@ -304,6 +334,7 @@ class UserActivityLogger
             'distribution' => Distribution::class,
             'product' => Product::class,
             'unit' => ProductUnit::class,
+            'unitReturn', 'productUnitReturn' => ProductUnitReturn::class,
             'customer' => Customer::class,
             'category' => Category::class,
             'distributor' => Distributor::class,
@@ -380,6 +411,8 @@ class UserActivityLogger
             || $model instanceof StockMutation
             || $model instanceof Product
             || $model instanceof ProductUnit
+            || $model instanceof ProductUnitReturn
+            || $model instanceof ProductUnitSkuTransfer
             || $model instanceof Customer
             || $model instanceof Category
             || $model instanceof Distributor
@@ -472,6 +505,7 @@ class UserActivityLogger
             'stock-mutations.' => Distribution::class,
             'products.units.' => ProductUnit::class,
             'unit-sku-transfers.' => ProductUnitSkuTransfer::class,
+            'unit-returns.' => ProductUnitReturn::class,
             'products.' => Product::class,
             'customers.' => Customer::class,
             'categories.' => Category::class,
@@ -556,6 +590,7 @@ class UserActivityLogger
             Product::class => 'products.show',
             ProductUnit::class => 'stock-units.show',
             ProductUnitSkuTransfer::class => 'stock-units.show',
+            ProductUnitReturn::class => 'stock-units.show',
             Customer::class => 'customers.edit',
             Branch::class => 'branches.edit',
             Warehouse::class => 'warehouses.edit',
@@ -698,6 +733,18 @@ class UserActivityLogger
                 : $subject;
 
             return $this->withDocument('Pindah SKU Unit', $label);
+        }
+
+        if (str_starts_with($route, 'unit-returns')) {
+            $label = $model instanceof ProductUnitReturn
+                ? trim($model->serial_number
+                    .($model->awaits_replacement ? ' · ganti unit' : '')
+                    .($model->has_fund_return ? ' · dana '.number_format((float) $model->fund_amount, 0, ',', '.') : ''))
+                : $subject;
+
+            $title = str_contains($route, 'cancel') ? 'Batal Retur Unit' : 'Retur Unit';
+
+            return $this->withDocument($title, $label);
         }
 
         if (str_contains($route, '.proofs.store')) {

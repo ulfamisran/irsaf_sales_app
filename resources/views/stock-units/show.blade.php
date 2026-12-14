@@ -13,6 +13,14 @@
                 @if (auth()->user()?->canModule('unit-sku-transfers', 'create') && \Illuminate\Support\Facades\Route::has('unit-sku-transfers.create'))
                     <a href="{{ route('unit-sku-transfers.create', ['unit_id' => $unit->id]) }}" class="inline-flex items-center px-3 py-2 rounded-lg bg-amber-600 text-white text-sm font-medium hover:bg-amber-700">{{ __('Pindah SKU') }}</a>
                 @endif
+                @if (
+                    auth()->user()?->canModule('unit-returns', 'create')
+                    && \Illuminate\Support\Facades\Route::has('unit-returns.create')
+                    && in_array((string) $unit->status, \App\Services\UnitReturnService::ALLOWED_STATUSES, true)
+                    && ! $unit->unitReturns->contains(fn ($r) => $r->cancelled_at === null)
+                )
+                    <a href="{{ route('unit-returns.create', ['unit_id' => $unit->id]) }}" class="inline-flex items-center px-3 py-2 rounded-lg bg-rose-600 text-white text-sm font-medium hover:bg-rose-700">{{ __('Retur Unit') }}</a>
+                @endif
                 <a href="{{ route('stock-units.movement', ['mode' => 'serial', 'q' => $unit->serial_number]) }}" class="inline-flex items-center px-3 py-2 rounded-lg bg-indigo-600 text-white text-sm font-medium">{{ __('Riwayat Pergerakan') }}</a>
                 <x-icon-btn-back :href="route('stock-units.index')" :label="__('Kembali')" />
             </div>
@@ -147,6 +155,90 @@
                 @else
                     <p class="text-slate-500">{{ __('Belum ada informasi penjualan untuk unit ini.') }}</p>
                 @endif
+            </div>
+        </div>
+
+        <div class="card-modern overflow-hidden mt-6">
+            <div class="px-6 py-4 border-b border-slate-100">
+                <h3 class="text-sm font-semibold text-slate-700">{{ __('Riwayat Retur Unit') }}</h3>
+            </div>
+            <div class="p-6 overflow-x-auto">
+                <table class="min-w-full divide-y divide-gray-200 text-sm">
+                    <thead>
+                        <tr>
+                            <th class="px-3 py-2 text-left text-xs font-medium text-slate-500 uppercase">{{ __('Tanggal') }}</th>
+                            <th class="px-3 py-2 text-left text-xs font-medium text-slate-500 uppercase">{{ __('Status') }}</th>
+                            <th class="px-3 py-2 text-left text-xs font-medium text-slate-500 uppercase">{{ __('Penggantian') }}</th>
+                            <th class="px-3 py-2 text-left text-xs font-medium text-slate-500 uppercase">{{ __('Penyesuaian Dana') }}</th>
+                            <th class="px-3 py-2 text-left text-xs font-medium text-slate-500 uppercase">{{ __('Alasan') }}</th>
+                            <th class="px-3 py-2 text-left text-xs font-medium text-slate-500 uppercase">{{ __('User') }}</th>
+                            <th class="px-3 py-2 text-right text-xs font-medium text-slate-500 uppercase">{{ __('Aksi') }}</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-200">
+                        @forelse ($unit->unitReturns as $ret)
+                            <tr class="{{ $ret->cancelled_at ? 'opacity-70' : '' }}">
+                                <td class="px-3 py-2 whitespace-nowrap">{{ $ret->returned_at?->format('d/m/Y H:i') }}</td>
+                                <td class="px-3 py-2">
+                                    {{ $ret->from_status }} → {{ $ret->to_status }}
+                                    @if ($ret->cancelled_at)
+                                        <div class="text-xs text-slate-500 mt-0.5">{{ __('Dibatalkan') }} · {{ $ret->cancelled_at->format('d/m/Y H:i') }}</div>
+                                        @if ($ret->cancel_reason)
+                                            <div class="text-xs text-slate-500">{{ $ret->cancel_reason }}</div>
+                                        @endif
+                                    @endif
+                                </td>
+                                <td class="px-3 py-2">
+                                    @if ($ret->awaits_replacement)
+                                        <span class="text-amber-800 text-xs font-medium">{{ __('Menunggu unit pengganti') }}</span>
+                                        <div class="text-xs text-slate-500">{{ __('Spesifikasi sama') }}</div>
+                                    @else
+                                        <span class="text-slate-500">{{ __('Tidak diganti') }}</span>
+                                    @endif
+                                </td>
+                                <td class="px-3 py-2">
+                                    @if ($ret->has_fund_return)
+                                        @if ($ret->fund_adjustment === \App\Models\ProductUnitReturn::FUND_RECEIVE_REFUND)
+                                            <span class="text-emerald-700">+ Rp {{ number_format((float) $ret->fund_amount, 0, ',', '.') }}</span>
+                                        @else
+                                            <span class="text-rose-700">− Rp {{ number_format((float) $ret->fund_amount, 0, ',', '.') }}</span>
+                                        @endif
+                                        <div class="text-xs text-slate-500">{{ $ret->fundAdjustmentLabel() }}</div>
+                                        <div class="text-xs text-slate-500">{{ $ret->paymentMethod?->display_label }}</div>
+                                        @if ($ret->cancelled_at)
+                                            <div class="text-xs text-slate-500">{{ __('Kas penyesuaian dibatalkan') }}</div>
+                                        @endif
+                                    @else
+                                        <span class="text-slate-500">{{ __('Tidak ada') }}</span>
+                                    @endif
+                                </td>
+                                <td class="px-3 py-2">{{ $ret->reason }}</td>
+                                <td class="px-3 py-2">{{ $ret->user?->name ?? '-' }}</td>
+                                <td class="px-3 py-2 text-right">
+                                    @if (! $ret->cancelled_at && auth()->user()?->canModule('unit-returns', 'cancel'))
+                                        <form method="POST" action="{{ route('unit-returns.cancel', $ret) }}" class="inline-block text-left"
+                                            data-swal-confirm="{{ __('Batalkan retur unit ini? Status unit, stok, dan kas penyesuaian akan dikembalikan.') }}"
+                                            data-swal-confirm-color="#dc2626">
+                                            @csrf
+                                            <textarea name="cancel_reason" rows="2" required
+                                                class="w-40 rounded-md border-gray-300 text-xs"
+                                                placeholder="{{ __('Alasan pembatalan') }}"></textarea>
+                                            <button type="submit" class="mt-1 inline-flex items-center px-2 py-1 rounded bg-rose-600 text-white text-xs font-medium hover:bg-rose-700">
+                                                {{ __('Batalkan') }}
+                                            </button>
+                                        </form>
+                                    @else
+                                        <span class="text-slate-400 text-xs">—</span>
+                                    @endif
+                                </td>
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="7" class="px-3 py-8 text-center text-slate-500">{{ __('Belum ada riwayat retur unit.') }}</td>
+                            </tr>
+                        @endforelse
+                    </tbody>
+                </table>
             </div>
         </div>
 

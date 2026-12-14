@@ -958,7 +958,20 @@ class PurchaseReceivingService
     private function unitCountsAsRecognizedDebt(ProductUnit $unit): bool
     {
         // in_stock dan sold tetap utang. Flag cek tidak boleh menggugurkan unit yang sudah masuk stok lalu terjual.
-        return in_array($this->normalizedUnitStatus($unit), $this->recognizedDebtStatuses(), true);
+        if (in_array($this->normalizedUnitStatus($unit), $this->recognizedDebtStatuses(), true)) {
+            return true;
+        }
+
+        // Retur Unit (setelah lolos cek) tidak mengubah qty/utang pembelian:
+        // status reture dari modul ini tetap dihitung sebagai utang (kecuali retur sudah dibatalkan).
+        if ($this->normalizedUnitStatus($unit) === ProductUnit::STATUS_RETURE) {
+            return \App\Models\ProductUnitReturn::query()
+                ->where('product_unit_id', $unit->id)
+                ->whereNull('cancelled_at')
+                ->exists();
+        }
+
+        return false;
     }
 
     /**

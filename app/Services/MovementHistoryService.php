@@ -9,6 +9,7 @@ use App\Models\IncomingGood;
 use App\Models\Product;
 use App\Models\ProductUnit;
 use App\Models\ProductUnitChangeLog;
+use App\Models\ProductUnitReturn;
 use App\Models\Purchase;
 use App\Models\PurchaseDetail;
 use App\Models\PurchaseReceivingLog;
@@ -45,6 +46,7 @@ class MovementHistoryService
         $this->addRentalsForSerial($events, $serial);
         $this->addDamageForSerial($events, $serial, $unit);
         $this->addReceivingForUnit($events, $unit);
+        $this->addUnitReturns($events, $unit);
         $this->addChangeLogs($events, $unit);
         $deleted = DeletedProductUnit::query()
             ->with(['product', 'user'])
@@ -530,6 +532,71 @@ class MovementHistoryService
     /**
      * @param  list<array<string, mixed>>  $events
      */
+    private function addUnitReturns(array &$events, ?ProductUnit $unit): void
+    {
+        if (! $unit) {
+            return;
+        }
+
+        $rows = ProductUnitReturn::query()
+            ->with(['user', 'cancelUser'])
+            ->where('product_unit_id', $unit->id)
+            ->orderBy('returned_at')
+            ->get();
+
+        foreach ($rows as $row) {
+            $parts = [$row->from_status.' → '.$row->to_status];
+            if ($row->awaits_replacement) {
+                $parts[] = __('menunggu penggantian (spesifikasi sama)');
+            }
+            if ($row->has_fund_return) {
+                if ($row->fund_adjustment === ProductUnitReturn::FUND_RECEIVE_REFUND) {
+                    $parts[] = __('dana masuk :amount', ['amount' => number_format((float) $row->fund_amount, 0, ',', '.')]);
+                } else {
+                    $parts[] = __('dana keluar :amount', ['amount' => number_format((float) $row->fund_amount, 0, ',', '.')]);
+                }
+            }
+            if ($row->reason) {
+                $parts[] = $row->reason;
+            }
+            $this->push($events, $row->return_date ?: $row->returned_at, 72, [
+                'type' => __('Retur Unit'),
+                'document' => 'RU-'.$row->id,
+                'actor' => $row->user?->name,
+                'detail' => implode(' · ', $parts),
+                'status' => $row->cancelled_at ? __('Diretur (kemudian dibatalkan)') : __('Diretur'),
+                'direction' => 'out',
+                'location_key' => $this->placeKeyFromType($row->location_type, (int) $row->location_id),
+                'recorded_at' => $row->returned_at,
+                'url' => $this->url('stock-units.show', $unit->id),
+            ]);
+
+            if ($row->cancelled_at) {
+                $cancelParts = [
+                    $row->to_status.' → '.$row->from_status,
+                    __('dikembalikan ke stok'),
+                ];
+                if ($row->cancel_reason) {
+                    $cancelParts[] = $row->cancel_reason;
+                }
+                $this->push($events, $row->cancelled_at, 73, [
+                    'type' => __('Batal Retur Unit'),
+                    'document' => 'RU-'.$row->id,
+                    'actor' => $row->cancelUser?->name ?? $row->user?->name,
+                    'detail' => implode(' · ', $cancelParts),
+                    'status' => __('Dibatalkan'),
+                    'direction' => 'in',
+                    'location_key' => $this->placeKeyFromType($row->location_type, (int) $row->location_id),
+                    'recorded_at' => $row->cancelled_at,
+                    'url' => $this->url('stock-units.show', $unit->id),
+                ]);
+            }
+        }
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $events
+     */
     private function addChangeLogs(array &$events, ?ProductUnit $unit): void
     {
         if (! $unit) {
@@ -538,6 +605,9 @@ class MovementHistoryService
         $logs = ProductUnitChangeLog::query()->with('user')->where('product_unit_id', $unit->id)->get();
         foreach ($logs as $log) {
             $changes = (array) $log->changes;
+            if (isset($changes['unit_return']) || isset($changes['unit_return_cancel'])) {
+                continue;
+            }
             $isSkuMove = isset($changes['sku']);
             if ($isSkuMove) {
                 $fromSku = (string) ($changes['sku']['old'] ?? '-');

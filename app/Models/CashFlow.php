@@ -33,6 +33,7 @@ class CashFlow extends Model
     public const REFERENCE_MUTASI_DANA = 'mutasi_dana';
     public const REFERENCE_PENYESUAIAN_SALDO = 'penyesuaian_saldo';
     public const REFERENCE_UNIT_EXCHANGE = 'unit_exchange';
+    public const REFERENCE_UNIT_RETURN = 'unit_return';
     public const REFERENCE_REVERSAL = 'reversal';
 
     protected $fillable = [
@@ -99,7 +100,11 @@ class CashFlow extends Model
 
     public function isAttachedToSourceTransaction(): bool
     {
-        if ($this->type === self::TYPE_OUT && in_array($this->reference_type, [self::REFERENCE_PURCHASE, self::REFERENCE_PURCHASE_RETURN], true)) {
+        if ($this->type === self::TYPE_OUT && in_array($this->reference_type, [
+            self::REFERENCE_PURCHASE,
+            self::REFERENCE_PURCHASE_RETURN,
+            self::REFERENCE_UNIT_RETURN,
+        ], true)) {
             return true;
         }
 
@@ -108,6 +113,7 @@ class CashFlow extends Model
             self::REFERENCE_SERVICE,
             self::REFERENCE_RENTAL,
             self::REFERENCE_TRADE_IN,
+            self::REFERENCE_UNIT_RETURN,
         ], true);
     }
 
