@@ -151,28 +151,8 @@
     <script>
         document.addEventListener('DOMContentLoaded', function () {
             const findUrl = @json(route('unit-returns.find-unit'));
-            const preloadedUnit = @json($unit ? [
-                'id' => $unit->id,
-                'serial_number' => $unit->serial_number,
-                'status' => $unit->status,
-                'allowed' => in_array((string) $unit->status, $allowedStatuses, true),
-                'sku' => $unit->product?->sku,
-                'brand' => $unit->product?->brand,
-                'series' => $unit->product?->series,
-                'harga_hpp' => (float) $unit->harga_hpp,
-                'purchase_invoice' => $unit->purchase?->invoice_number,
-                'location_label' => ($unit->location_type === \App\Models\Stock::LOCATION_WAREHOUSE
-                    ? __('Gudang').': '.($unit->warehouse?->name ?? '#'.$unit->location_id)
-                    : __('Cabang').': '.($unit->branch?->name ?? '#'.$unit->location_id)),
-                'suggested_amount' => (float) $unit->harga_hpp,
-            ] : null);
-            const preloadedMethods = @json(
-                collect($paymentMethods)->map(fn ($pm) => [
-                    'id' => $pm->id,
-                    'label' => $pm->display_label,
-                    'saldo' => (float) ($saldoMap[$pm->id] ?? 0),
-                ])->values()
-            );
+            const preloadedUnit = @json($preloadedUnit);
+            const preloadedMethods = @json($preloadedMethods);
 
             const unitIdInput = document.getElementById('product_unit_id');
             const serialInput = document.getElementById('serial_lookup');

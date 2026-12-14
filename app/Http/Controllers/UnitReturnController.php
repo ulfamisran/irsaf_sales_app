@@ -65,12 +65,21 @@ class UnitReturnController extends Controller
             $this->assertCanAccessUnit($user, $unit);
         }
 
+        $paymentMethods = $unit ? $this->paymentMethodsForUnit($unit) : collect();
+        $saldoMap = $unit ? $this->saldoMapForUnit($unit) : [];
+
         return view('unit-returns.create', [
             'unit' => $unit,
             'allowedStatuses' => UnitReturnService::ALLOWED_STATUSES,
             'fundAdjustmentOptions' => ProductUnitReturn::fundAdjustmentOptions(),
-            'paymentMethods' => $unit ? $this->paymentMethodsForUnit($unit) : collect(),
-            'saldoMap' => $unit ? $this->saldoMapForUnit($unit) : [],
+            'paymentMethods' => $paymentMethods,
+            'saldoMap' => $saldoMap,
+            'preloadedUnit' => $unit ? $this->unitPayload($unit) : null,
+            'preloadedMethods' => $paymentMethods->map(fn (PaymentMethod $pm) => [
+                'id' => $pm->id,
+                'label' => $pm->display_label,
+                'saldo' => (float) ($saldoMap[$pm->id] ?? 0),
+            ])->values()->all(),
         ]);
     }
 
