@@ -166,6 +166,9 @@ class UnitReturnService
                 'location_id' => $locationId > 0 ? $locationId : null,
                 'reason' => $reason,
                 'awaits_replacement' => $awaitsReplacement,
+                'status' => $awaitsReplacement
+                    ? ProductUnitReturn::STATUS_WAITING
+                    : ProductUnitReturn::STATUS_COMPLETED,
                 'fund_adjustment' => $fundAdjustment,
                 'has_fund_return' => $hasFundReturn,
                 'fund_amount' => $hasFundReturn ? $fundAmount : null,
@@ -373,6 +376,12 @@ class UnitReturnService
                 ]);
             }
 
+            if ($lockedReturn->replacement_unit_id) {
+                throw ValidationException::withMessages([
+                    'cancel_reason' => __('Retur sudah menerima unit pengganti dan tidak dapat dibatalkan.'),
+                ]);
+            }
+
             /** @var ProductUnit $lockedUnit */
             $lockedUnit = ProductUnit::query()
                 ->with(['product'])
@@ -438,6 +447,156 @@ class UnitReturnService
             }
 
             return $lockedReturn->fresh(['paymentMethod', 'cashFlow', 'product', 'user', 'cancelUser']);
+        });
+    }
+
+    /**
+     * Terima unit pengganti (SKU sama) untuk retur yang menunggu.
+     * Setelah berhasil, status retur menjadi Retur Selesai.
+     */
+    public function receiveReplacement(ProductUnitReturn $return, User $user, string $serialNumber): ProductUnitReturn
+    {
+        $serialNumber = trim($serialNumber);
+        if ($serialNumber === '') {
+            throw ValidationException::withMessages([
+                'replacement_serial_number' => __('Nomor serial unit pengganti wajib diisi.'),
+            ]);
+        }
+
+        return DB::transaction(function () use ($return, $user, $serialNumber) {
+            /** @var ProductUnitReturn $lockedReturn */
+            $lockedReturn = ProductUnitReturn::query()
+                ->with(['product', 'unit'])
+                ->lockForUpdate()
+                ->findOrFail($return->id);
+
+            if ($lockedReturn->cancelled_at) {
+                throw ValidationException::withMessages([
+                    'replacement_serial_number' => __('Retur sudah dibatalkan.'),
+                ]);
+            }
+
+            if (! $lockedReturn->awaits_replacement || $lockedReturn->status !== ProductUnitReturn::STATUS_WAITING) {
+                throw ValidationException::withMessages([
+                    'replacement_serial_number' => __('Retur ini tidak menunggu unit pengganti.'),
+                ]);
+            }
+
+            if ($lockedReturn->replacement_unit_id) {
+                throw ValidationException::withMessages([
+                    'replacement_serial_number' => __('Unit pengganti sudah pernah diinput.'),
+                ]);
+            }
+
+            $exists = ProductUnit::query()
+                ->where('serial_number', $serialNumber)
+                ->exists();
+            if ($exists) {
+                throw ValidationException::withMessages([
+                    'replacement_serial_number' => __('Nomor serial sudah terpakai.'),
+                ]);
+            }
+
+            /** @var ProductUnit $oldUnit */
+            $oldUnit = ProductUnit::query()
+                ->with('product')
+                ->lockForUpdate()
+                ->findOrFail($lockedReturn->product_unit_id);
+
+            $productId = (int) ($lockedReturn->product_id ?: $oldUnit->product_id);
+            $sku = $oldUnit->product?->sku ?: $lockedReturn->sku;
+
+            $newUnit = ProductUnit::query()->create([
+                'product_id' => $productId,
+                'purchase_id' => $oldUnit->purchase_id,
+                'purchase_detail_id' => $oldUnit->purchase_detail_id,
+                'previous_purchase_id' => $oldUnit->previous_purchase_id,
+                'previous_purchase_detail_id' => $oldUnit->previous_purchase_detail_id,
+                'user_id' => $user->id,
+                'harga_hpp' => $oldUnit->harga_hpp,
+                'harga_jual' => $oldUnit->harga_jual,
+                'serial_number' => $serialNumber,
+                'location_type' => $lockedReturn->location_type ?: $oldUnit->location_type,
+                'location_id' => $lockedReturn->location_id ?: $oldUnit->location_id,
+                'status' => ProductUnit::STATUS_IN_STOCK,
+                'check_status' => ProductUnit::CHECK_CHECKED,
+                'checked_at' => Carbon::now(),
+                'checked_by' => $user->id,
+                'received_date' => Carbon::today()->toDateString(),
+                'notes' => __('Pengganti retur RU-:id (serial lama :old)', [
+                    'id' => $lockedReturn->id,
+                    'old' => $lockedReturn->serial_number,
+                ]),
+            ]);
+
+            $lockedReturn->update([
+                'replacement_unit_id' => $newUnit->id,
+                'replacement_serial_number' => $serialNumber,
+                'replacement_received_at' => Carbon::now(),
+                'replacement_received_by' => $user->id,
+                'status' => ProductUnitReturn::STATUS_COMPLETED,
+            ]);
+
+            ProductUnitChangeLog::create([
+                'product_unit_id' => $oldUnit->id,
+                'user_id' => $user->id,
+                'changed_at' => Carbon::now(),
+                'serial_snapshot' => (string) $oldUnit->serial_number,
+                'reason' => __('Terima unit pengganti :serial (SKU :sku)', [
+                    'serial' => $serialNumber,
+                    'sku' => $sku,
+                ]),
+                'changes' => [
+                    'unit_return_replacement' => [
+                        'old' => $lockedReturn->serial_number,
+                        'new' => $serialNumber,
+                    ],
+                ],
+            ]);
+
+            ProductUnitChangeLog::create([
+                'product_unit_id' => $newUnit->id,
+                'user_id' => $user->id,
+                'changed_at' => Carbon::now(),
+                'serial_snapshot' => $serialNumber,
+                'reason' => __('Unit pengganti retur RU-:id', ['id' => $lockedReturn->id]),
+                'changes' => [
+                    'status' => ['old' => null, 'new' => ProductUnit::STATUS_IN_STOCK],
+                    'unit_return_replacement' => [
+                        'old' => $lockedReturn->serial_number,
+                        'new' => $serialNumber,
+                    ],
+                ],
+            ]);
+
+            AuditLog::create([
+                'user_id' => $user->id,
+                'action' => 'product_unit.return_replacement',
+                'reference_type' => 'product_unit',
+                'reference_id' => $newUnit->id,
+                'description' => 'Terima unit pengganti '.$serialNumber
+                    .' untuk retur '.$lockedReturn->serial_number
+                    .' (RU-'.$lockedReturn->id.', SKU '.$sku.')',
+            ]);
+
+            $locationType = (string) ($newUnit->location_type ?? '');
+            $locationId = (int) ($newUnit->location_id ?? 0);
+            if ($locationType !== '' && $locationId > 0) {
+                $this->stockMutationService->recalculateStockQuantityIfExists(
+                    $productId,
+                    $locationType,
+                    $locationId
+                );
+            }
+
+            return $lockedReturn->fresh([
+                'paymentMethod',
+                'cashFlow',
+                'product',
+                'user',
+                'replacementUnit',
+                'replacementReceivedByUser',
+            ]);
         });
     }
 

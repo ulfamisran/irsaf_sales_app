@@ -44,8 +44,16 @@ class UnitReturnController extends Controller
             $query->where(function ($q) use ($search) {
                 $q->where('serial_number', 'like', '%'.$search.'%')
                     ->orWhere('sku', 'like', '%'.$search.'%')
-                    ->orWhere('reason', 'like', '%'.$search.'%');
+                    ->orWhere('reason', 'like', '%'.$search.'%')
+                    ->orWhere('replacement_serial_number', 'like', '%'.$search.'%');
             });
+        }
+
+        $type = (string) $request->input('type', '');
+        if ($type === 'retur') {
+            $query->where('awaits_replacement', false);
+        } elseif ($type === 'retur_ganti') {
+            $query->where('awaits_replacement', true);
         }
 
         $returns = $query->paginate(20)->withQueryString();
@@ -149,7 +157,9 @@ class UnitReturnController extends Controller
             'serial' => $return->serial_number,
         ]);
         if ($return->awaits_replacement) {
-            $msg .= ' '.__('Ditandai menunggu penggantian unit dengan spesifikasi yang sama.');
+            $msg .= ' '.__('Status: Retur yang Menunggu — input SN unit pengganti (SKU sama) untuk menyelesaikan retur.');
+        } else {
+            $msg .= ' '.__('Status: Retur Selesai.');
         }
 
         return redirect()
@@ -176,6 +186,32 @@ class UnitReturnController extends Controller
             ->route('stock-units.show', $unitReturn->product_unit_id)
             ->with('success', __('Retur unit :serial berhasil dibatalkan. Status unit, stok, dan kas penyesuaian dikembalikan.', [
                 'serial' => $unitReturn->serial_number,
+            ]));
+    }
+
+    public function receiveReplacement(Request $request, ProductUnitReturn $unitReturn, UnitReturnService $service): RedirectResponse
+    {
+        $validated = $request->validate([
+            'replacement_serial_number' => ['required', 'string', 'max:191'],
+        ]);
+
+        $unit = ProductUnit::query()->findOrFail($unitReturn->product_unit_id);
+        $this->assertCanAccessUnit($request->user(), $unit);
+
+        try {
+            $updated = $service->receiveReplacement(
+                $unitReturn,
+                $request->user(),
+                (string) $validated['replacement_serial_number']
+            );
+        } catch (ValidationException $e) {
+            return back()->withInput()->withErrors($e->errors());
+        }
+
+        return redirect()
+            ->route('stock-units.show', $updated->replacement_unit_id)
+            ->with('success', __('Unit pengganti :serial diterima. Retur menjadi Retur Selesai.', [
+                'serial' => $updated->replacement_serial_number,
             ]));
     }
 

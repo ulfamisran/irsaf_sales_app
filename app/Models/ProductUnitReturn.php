@@ -11,8 +11,13 @@ class ProductUnitReturn extends Model
     public const FUND_PAY_DISTRIBUTOR = 'pay_distributor';
     public const FUND_RECEIVE_REFUND = 'receive_refund';
 
+    public const STATUS_WAITING = 'waiting';
+    public const STATUS_COMPLETED = 'completed';
+
     protected $fillable = [
         'product_unit_id',
+        'replacement_unit_id',
+        'replacement_serial_number',
         'product_id',
         'purchase_id',
         'purchase_detail_id',
@@ -24,6 +29,7 @@ class ProductUnitReturn extends Model
         'location_id',
         'reason',
         'awaits_replacement',
+        'status',
         'fund_adjustment',
         'has_fund_return',
         'fund_amount',
@@ -32,6 +38,8 @@ class ProductUnitReturn extends Model
         'return_date',
         'user_id',
         'returned_at',
+        'replacement_received_at',
+        'replacement_received_by',
         'notes',
         'cancelled_at',
         'cancel_user_id',
@@ -46,6 +54,7 @@ class ProductUnitReturn extends Model
             'fund_amount' => 'decimal:2',
             'return_date' => 'date',
             'returned_at' => 'datetime',
+            'replacement_received_at' => 'datetime',
             'cancelled_at' => 'datetime',
         ];
     }
@@ -53,6 +62,31 @@ class ProductUnitReturn extends Model
     public function isCancelled(): bool
     {
         return $this->cancelled_at !== null;
+    }
+
+    public function isWaitingReplacement(): bool
+    {
+        return ! $this->isCancelled()
+            && $this->awaits_replacement
+            && $this->status === self::STATUS_WAITING
+            && ! $this->replacement_unit_id;
+    }
+
+    public function statusLabel(): string
+    {
+        if ($this->isCancelled()) {
+            return 'Dibatalkan';
+        }
+
+        return match ($this->status) {
+            self::STATUS_WAITING => 'Retur yang Menunggu',
+            default => 'Retur Selesai',
+        };
+    }
+
+    public function typeLabel(): string
+    {
+        return $this->awaits_replacement ? 'Retur & Ganti Unit' : 'Retur';
     }
 
     public function unit(): BelongsTo
@@ -63,6 +97,11 @@ class ProductUnitReturn extends Model
     public function productUnit(): BelongsTo
     {
         return $this->belongsTo(ProductUnit::class, 'product_unit_id');
+    }
+
+    public function replacementUnit(): BelongsTo
+    {
+        return $this->belongsTo(ProductUnit::class, 'replacement_unit_id');
     }
 
     public function product(): BelongsTo
@@ -98,6 +137,11 @@ class ProductUnitReturn extends Model
     public function cancelUser(): BelongsTo
     {
         return $this->belongsTo(User::class, 'cancel_user_id');
+    }
+
+    public function replacementReceivedByUser(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'replacement_received_by');
     }
 
     public function fundAdjustmentLabel(): string

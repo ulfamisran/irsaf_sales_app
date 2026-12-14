@@ -539,8 +539,11 @@ class MovementHistoryService
         }
 
         $rows = ProductUnitReturn::query()
-            ->with(['user', 'cancelUser'])
-            ->where('product_unit_id', $unit->id)
+            ->with(['user', 'cancelUser', 'replacementReceivedByUser'])
+            ->where(function ($q) use ($unit) {
+                $q->where('product_unit_id', $unit->id)
+                    ->orWhere('replacement_unit_id', $unit->id);
+            })
             ->orderBy('returned_at')
             ->get();
 
@@ -564,7 +567,11 @@ class MovementHistoryService
                 'document' => 'RU-'.$row->id,
                 'actor' => $row->user?->name,
                 'detail' => implode(' · ', $parts),
-                'status' => $row->cancelled_at ? __('Diretur (kemudian dibatalkan)') : __('Diretur'),
+                'status' => $row->cancelled_at
+                    ? __('Diretur (kemudian dibatalkan)')
+                    : ($row->status === ProductUnitReturn::STATUS_WAITING
+                        ? __('Retur yang Menunggu')
+                        : __('Retur Selesai')),
                 'direction' => 'out',
                 'location_key' => $this->placeKeyFromType($row->location_type, (int) $row->location_id),
                 'recorded_at' => $row->returned_at,
@@ -591,6 +598,23 @@ class MovementHistoryService
                     'url' => $this->url('stock-units.show', $unit->id),
                 ]);
             }
+
+            if ($row->replacement_unit_id && $row->replacement_received_at) {
+                $this->push($events, $row->replacement_received_at, 74, [
+                    'type' => __('Terima Unit Pengganti'),
+                    'document' => 'RU-'.$row->id,
+                    'actor' => $row->replacementReceivedByUser?->name ?? $row->user?->name,
+                    'detail' => __('SN :old diganti :new · Retur Selesai', [
+                        'old' => $row->serial_number,
+                        'new' => $row->replacement_serial_number ?: ('#'.$row->replacement_unit_id),
+                    ]),
+                    'status' => __('Retur Selesai'),
+                    'direction' => 'in',
+                    'location_key' => $this->placeKeyFromType($row->location_type, (int) $row->location_id),
+                    'recorded_at' => $row->replacement_received_at,
+                    'url' => $this->url('stock-units.show', $row->replacement_unit_id),
+                ]);
+            }
         }
     }
 
@@ -605,7 +629,7 @@ class MovementHistoryService
         $logs = ProductUnitChangeLog::query()->with('user')->where('product_unit_id', $unit->id)->get();
         foreach ($logs as $log) {
             $changes = (array) $log->changes;
-            if (isset($changes['unit_return']) || isset($changes['unit_return_cancel'])) {
+            if (isset($changes['unit_return']) || isset($changes['unit_return_cancel']) || isset($changes['unit_return_replacement'])) {
                 continue;
             }
             $isSkuMove = isset($changes['sku']);

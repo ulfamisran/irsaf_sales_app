@@ -458,6 +458,7 @@ class AuthorizationService
         if ($phase === 'released') {
             throw new InvalidArgumentException(__('Dokumen ini sudah di-release.'));
         }
+        // phase revoked / rejected (dokumen masih open) → boleh ajukan ulang.
         if (! $this->isOpenDocument($model)) {
             throw new InvalidArgumentException(__('Hanya dokumen open yang bisa diajukan.'));
         }
@@ -552,7 +553,112 @@ class AuthorizationService
         return $this->scoped($user)->whereIn('status', [
             AuthorizationRequest::STATUS_APPROVED,
             AuthorizationRequest::STATUS_REJECTED,
+            AuthorizationRequest::STATUS_REVOKED,
         ]);
+    }
+
+    /**
+     * Batalkan otorisasi Setuju terakhir (hanya Super Admin / Admin Pusat).
+     * Tidak boleh jika dokumen sudah release / committed.
+     */
+    public function revokeApproval(AuthorizationRequest $request, User $user, string $reason): void
+    {
+        if (! $user->isSuperAdminOrAdminPusat()) {
+            throw new InvalidArgumentException(__('Hanya Super Admin atau Admin Pusat yang dapat membatalkan otorisasi.'));
+        }
+
+        $reason = trim($reason);
+        if ($reason === '') {
+            throw new InvalidArgumentException(__('Alasan pembatalan otorisasi wajib diisi.'));
+        }
+
+        if ($request->status !== AuthorizationRequest::STATUS_APPROVED) {
+            throw new InvalidArgumentException(__('Hanya otorisasi berstatus Setuju yang dapat dibatalkan.'));
+        }
+
+        DB::transaction(function () use ($request, $user, $reason) {
+            /** @var AuthorizationRequest $locked */
+            $locked = AuthorizationRequest::query()->lockForUpdate()->findOrFail($request->id);
+
+            if ($locked->status !== AuthorizationRequest::STATUS_APPROVED) {
+                throw new InvalidArgumentException(__('Hanya otorisasi berstatus Setuju yang dapat dibatalkan.'));
+            }
+
+            $latestId = AuthorizationRequest::query()
+                ->where('reference_type', $locked->reference_type)
+                ->where('reference_id', $locked->reference_id)
+                ->max('id');
+
+            if ((int) $latestId !== (int) $locked->id) {
+                throw new InvalidArgumentException(__('Hanya otorisasi terakhir pada dokumen ini yang dapat dibatalkan.'));
+            }
+
+            $subject = $locked->subject;
+            if ($subject && $this->isCommitted($subject)) {
+                throw new InvalidArgumentException(__('Dokumen sudah di-release. Batalkan transaksi induk bila perlu, bukan otorisasinya.'));
+            }
+
+            // Sewa: jika efek stok/kas sudah jalan dan ini otorisasi terakhir yang tersisa, jangan di-revoke.
+            if ($subject instanceof Rental
+                && ! (bool) $subject->effects_pending
+                && $this->approvedAuthorizationCount($subject) <= 1
+            ) {
+                throw new InvalidArgumentException(__('Otorisasi ini sudah dipakai untuk mengaktifkan penyewaan. Tidak dapat dibatalkan.'));
+            }
+
+            $locked->update([
+                'status' => AuthorizationRequest::STATUS_REVOKED,
+                'revoked_by' => $user->id,
+                'revoked_at' => now(),
+                'revoke_reason' => mb_substr($reason, 0, 500),
+            ]);
+
+            \App\Models\AuditLog::create([
+                'user_id' => $user->id,
+                'action' => 'authorization.revoke',
+                'reference_type' => $locked->reference_type,
+                'reference_id' => $locked->reference_id,
+                'description' => 'Batalkan otorisasi Setuju '.$locked->document_number
+                    .' (auth #'.$locked->id.'). Alasan: '.mb_substr($reason, 0, 300),
+            ]);
+
+            if ($subject) {
+                unset(self::$phaseCache[$subject::class.'#'.$subject->getKey()]);
+            }
+        });
+    }
+
+    public function canRevokeApproval(AuthorizationRequest $request, User $user): bool
+    {
+        if (! $user->isSuperAdminOrAdminPusat()) {
+            return false;
+        }
+        if ($request->status !== AuthorizationRequest::STATUS_APPROVED) {
+            return false;
+        }
+
+        $latestId = AuthorizationRequest::query()
+            ->where('reference_type', $request->reference_type)
+            ->where('reference_id', $request->reference_id)
+            ->max('id');
+
+        if ((int) $latestId !== (int) $request->id) {
+            return false;
+        }
+
+        $subject = $request->subject;
+        if ($subject && $this->isCommitted($subject)) {
+            return false;
+        }
+
+        if ($subject instanceof Rental
+            && ! (bool) $subject->effects_pending
+            && $this->approvedAuthorizationCount($subject) <= 1
+        ) {
+            return false;
+        }
+
+        return true;
     }
 
     /**
@@ -613,7 +719,7 @@ class AuthorizationService
         }
         $this->applyListFilters($query, $request, $tab === 'riwayat');
 
-        return $query->with(['requester', 'decider', 'branch', 'warehouse', 'subject']);
+        return $query->with(['requester', 'decider', 'revoker', 'branch', 'warehouse', 'subject']);
     }
 
     /**

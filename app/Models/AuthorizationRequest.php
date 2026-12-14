@@ -14,6 +14,8 @@ class AuthorizationRequest extends Model
 
     public const STATUS_REJECTED = 'rejected';
 
+    public const STATUS_REVOKED = 'revoked';
+
     protected $fillable = [
         'module',
         'reference_type',
@@ -25,6 +27,9 @@ class AuthorizationRequest extends Model
         'decided_by',
         'decided_at',
         'notes',
+        'revoked_by',
+        'revoked_at',
+        'revoke_reason',
         'branch_id',
         'warehouse_id',
     ];
@@ -34,6 +39,7 @@ class AuthorizationRequest extends Model
         return [
             'requested_at' => 'datetime',
             'decided_at' => 'datetime',
+            'revoked_at' => 'datetime',
         ];
     }
 
@@ -50,6 +56,32 @@ class AuthorizationRequest extends Model
     public function decider(): BelongsTo
     {
         return $this->belongsTo(User::class, 'decided_by');
+    }
+
+    public function revoker(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'revoked_by');
+    }
+
+    public function isApproved(): bool
+    {
+        return $this->status === self::STATUS_APPROVED;
+    }
+
+    public function isRevoked(): bool
+    {
+        return $this->status === self::STATUS_REVOKED;
+    }
+
+    public function resultLabel(): string
+    {
+        return match ($this->status) {
+            self::STATUS_APPROVED => 'Setuju',
+            self::STATUS_REJECTED => 'Tolak',
+            self::STATUS_REVOKED => 'Dibatalkan',
+            self::STATUS_PENDING => 'Menunggu',
+            default => (string) $this->status,
+        };
     }
 
     public function branch(): BelongsTo

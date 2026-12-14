@@ -55,6 +55,7 @@ class AuthorizationController extends Controller
             'canFilterLocation' => $canFilterLocation,
             'branches' => $canFilterLocation ? Branch::query()->orderBy('name')->get(['id', 'name']) : collect(),
             'warehouses' => $canFilterLocation ? Warehouse::query()->orderBy('name')->get(['id', 'name']) : collect(),
+            'canRevokeAuthorization' => $user->isSuperAdminOrAdminPusat(),
         ]);
     }
 
@@ -179,6 +180,28 @@ class AuthorizationController extends Controller
         }
 
         return back()->with('success', __('Otorisasi ditolak dan dokumen dibatalkan.'));
+    }
+
+    public function revoke(Request $request, AuthorizationRequest $authorizationRequest): RedirectResponse
+    {
+        $user = $request->user();
+        abort_unless($user && $user->isSuperAdminOrAdminPusat(), 403);
+
+        $validated = $request->validate([
+            'revoke_reason' => ['required', 'string', 'max:500'],
+        ]);
+
+        try {
+            $this->authorizations->revokeApproval(
+                $authorizationRequest,
+                $user,
+                (string) $validated['revoke_reason']
+            );
+        } catch (InvalidArgumentException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return back()->with('success', __('Otorisasi Setuju berhasil dibatalkan. Dokumen dapat diajukan ulang bila perlu.'));
     }
 
     private function document(string $module, int $id): Sale|Purchase|Service|Rental|UnitExchange|Distribution

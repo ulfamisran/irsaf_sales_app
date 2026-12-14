@@ -963,11 +963,13 @@ class PurchaseReceivingService
         }
 
         // Retur Unit (setelah lolos cek) tidak mengubah qty/utang pembelian:
-        // status reture dari modul ini tetap dihitung sebagai utang (kecuali retur sudah dibatalkan).
+        // status reture dari modul ini tetap dihitung sebagai utang
+        // sampai unit pengganti diterima (utang berpindah ke unit baru yang in_stock).
         if ($this->normalizedUnitStatus($unit) === ProductUnit::STATUS_RETURE) {
             return \App\Models\ProductUnitReturn::query()
                 ->where('product_unit_id', $unit->id)
                 ->whereNull('cancelled_at')
+                ->whereNull('replacement_unit_id')
                 ->exists();
         }
 

@@ -219,11 +219,18 @@
                                 <th class="px-3 py-3 text-left text-xs font-medium text-slate-500 uppercase">{{ __('Tanggal Otorisasi') }}</th>
                                 <th class="px-3 py-3 text-left text-xs font-medium text-slate-500 uppercase">{{ __('Hasil Otorisasi') }}</th>
                                 <th class="px-3 py-3 text-left text-xs font-medium text-slate-500 uppercase">{{ __('Keterangan') }}</th>
+                                @if ($canRevokeAuthorization ?? false)
+                                    <th class="px-3 py-3 text-right text-xs font-medium text-slate-500 uppercase">{{ __('Aksi') }}</th>
+                                @endif
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-gray-200">
                             @forelse ($history as $log)
-                                @php $detailUrl = app(\App\Services\AuthorizationService::class)->documentUrl($log); @endphp
+                                @php
+                                    $authService = app(\App\Services\AuthorizationService::class);
+                                    $detailUrl = $authService->documentUrl($log);
+                                    $canRevokeRow = ($canRevokeAuthorization ?? false) && $authService->canRevokeApproval($log, auth()->user());
+                                @endphp
                                 <tr>
                                     <td class="px-3 py-3">
                                         {{ $modules[$log->module]['label'] ?? $log->module }}
@@ -235,14 +242,58 @@
                                         @endif
                                     </td>
                                     <td class="px-3 py-3">{{ $log->locationLabel() }}</td>
-                                    <td class="px-3 py-3">{{ $log->decider?->name ?? '-' }}</td>
-                                    <td class="px-3 py-3"><x-wita-datetime :value="$log->decided_at" /></td>
-                                    <td class="px-3 py-3">{{ $log->status === 'approved' ? __('Setuju') : __('Tolak') }}</td>
-                                    <td class="px-3 py-3">{{ $log->notes ?: '-' }}</td>
+                                    <td class="px-3 py-3">
+                                        {{ $log->decider?->name ?? '-' }}
+                                        @if ($log->status === 'revoked' && $log->revoker)
+                                            <div class="text-xs text-slate-500 mt-0.5">{{ __('Dibatalkan oleh') }}: {{ $log->revoker->name }}</div>
+                                        @endif
+                                    </td>
+                                    <td class="px-3 py-3">
+                                        <x-wita-datetime :value="$log->decided_at" />
+                                        @if ($log->revoked_at)
+                                            <div class="text-xs text-slate-500 mt-0.5"><x-wita-datetime :value="$log->revoked_at" /></div>
+                                        @endif
+                                    </td>
+                                    <td class="px-3 py-3">
+                                        @if ($log->status === 'approved')
+                                            <span class="text-emerald-700 font-medium">{{ __('Setuju') }}</span>
+                                        @elseif ($log->status === 'rejected')
+                                            <span class="text-rose-700 font-medium">{{ __('Tolak') }}</span>
+                                        @elseif ($log->status === 'revoked')
+                                            <span class="text-slate-700 font-medium">{{ __('Dibatalkan') }}</span>
+                                        @else
+                                            {{ $log->resultLabel() }}
+                                        @endif
+                                    </td>
+                                    <td class="px-3 py-3">
+                                        {{ $log->notes ?: '-' }}
+                                        @if ($log->revoke_reason)
+                                            <div class="text-xs text-slate-500 mt-0.5">{{ __('Alasan batal') }}: {{ $log->revoke_reason }}</div>
+                                        @endif
+                                    </td>
+                                    @if ($canRevokeAuthorization ?? false)
+                                        <td class="px-3 py-3 text-right">
+                                            @if ($canRevokeRow)
+                                                <form method="POST" action="{{ route('authorizations.revoke', $log) }}" class="inline-block text-left"
+                                                    data-swal-confirm="{{ __('Batalkan otorisasi Setuju terakhir ini? Dokumen harus diajukan ulang bila masih diperlukan.') }}"
+                                                    data-swal-confirm-color="#dc2626">
+                                                    @csrf
+                                                    <textarea name="revoke_reason" rows="2" required
+                                                        class="w-44 rounded-md border-gray-300 text-xs"
+                                                        placeholder="{{ __('Alasan pembatalan') }}"></textarea>
+                                                    <button type="submit" class="mt-1 inline-flex items-center px-2 py-1 rounded bg-rose-600 text-white text-xs font-medium hover:bg-rose-700">
+                                                        {{ __('Batalkan Otorisasi') }}
+                                                    </button>
+                                                </form>
+                                            @else
+                                                <span class="text-slate-400 text-xs">—</span>
+                                            @endif
+                                        </td>
+                                    @endif
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="6" class="px-3 py-8 text-center text-slate-500">{{ __('Belum ada riwayat.') }}</td>
+                                    <td colspan="{{ ($canRevokeAuthorization ?? false) ? 7 : 6 }}" class="px-3 py-8 text-center text-slate-500">{{ __('Belum ada riwayat.') }}</td>
                                 </tr>
                             @endforelse
                         </tbody>

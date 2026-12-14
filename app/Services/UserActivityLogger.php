@@ -154,7 +154,12 @@ class UserActivityLogger
             return null;
         }
 
-        if (str_contains($name, 'cancel') || str_contains($path, '/cancel')) {
+        if (
+            str_contains($name, 'cancel')
+            || str_contains($path, '/cancel')
+            || str_contains($name, 'revoke')
+            || str_contains($path, '/revoke')
+        ) {
             return UserActivityLog::CANCEL;
         }
 
@@ -742,7 +747,11 @@ class UserActivityLogger
                     .($model->has_fund_return ? ' · dana '.number_format((float) $model->fund_amount, 0, ',', '.') : ''))
                 : $subject;
 
-            $title = str_contains($route, 'cancel') ? 'Batal Retur Unit' : 'Retur Unit';
+            $title = match (true) {
+                str_contains($route, 'cancel') => 'Batal Retur Unit',
+                str_contains($route, 'receive-replacement') => 'Terima Unit Pengganti',
+                default => 'Retur Unit',
+            };
 
             return $this->withDocument($title, $label);
         }
@@ -818,14 +827,21 @@ class UserActivityLogger
             str_ends_with($route, '.submit') => 'Ajukan Otorisasi',
             str_ends_with($route, '.approve') => 'Setujui Otorisasi',
             str_ends_with($route, '.reject') => 'Tolak Otorisasi',
+            str_ends_with($route, '.revoke') => 'Batalkan Otorisasi',
             default => 'Otorisasi',
         };
         $module = $model instanceof AuthorizationRequest
             ? app(AuthorizationService::class)->label($model->module)
             : '';
-        $text = trim($verb.' '.$module);
+        $docNo = $model instanceof AuthorizationRequest
+            ? trim((string) ($model->document_number ?? ''))
+            : '';
+        $text = trim($verb.' '.$module.($docNo !== '' ? ' '.$docNo : ''));
         if ($model instanceof AuthorizationRequest && $model->status === AuthorizationRequest::STATUS_REJECTED && $model->notes) {
             $text .= ' · '.mb_substr((string) $model->notes, 0, 120);
+        }
+        if ($model instanceof AuthorizationRequest && $model->status === AuthorizationRequest::STATUS_REVOKED && $model->revoke_reason) {
+            $text .= ' · '.mb_substr((string) $model->revoke_reason, 0, 120);
         }
 
         return mb_substr($this->withDocument($text, $subject), 0, 500);

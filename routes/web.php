@@ -180,6 +180,7 @@ Route::middleware(['auth', 'module.access', 'public.ip'])->group(function () {
     Route::post('authorizations/approve-many', [\App\Http\Controllers\AuthorizationController::class, 'approveMany'])->name('authorizations.approve-many');
     Route::post('authorizations/{authorizationRequest}/approve', [\App\Http\Controllers\AuthorizationController::class, 'approve'])->name('authorizations.approve');
     Route::post('authorizations/{authorizationRequest}/reject', [\App\Http\Controllers\AuthorizationController::class, 'reject'])->name('authorizations.reject');
+    Route::post('authorizations/{authorizationRequest}/revoke', [\App\Http\Controllers\AuthorizationController::class, 'revoke'])->name('authorizations.revoke');
     Route::get('push/vapid-public-key', [\App\Http\Controllers\PushSubscriptionController::class, 'vapidPublicKey'])->name('push.vapid-public-key');
     Route::post('push/subscriptions', [\App\Http\Controllers\PushSubscriptionController::class, 'store'])->name('push.subscriptions.store');
     Route::delete('push/subscriptions', [\App\Http\Controllers\PushSubscriptionController::class, 'destroy'])->name('push.subscriptions.destroy');
@@ -287,6 +288,8 @@ Route::middleware(['auth', 'module.access', 'public.ip'])->group(function () {
         ->name('unit-returns.store');
     Route::post('unit-returns/{unitReturn}/cancel', [UnitReturnController::class, 'cancel'])
         ->name('unit-returns.cancel');
+    Route::post('unit-returns/{unitReturn}/receive-replacement', [UnitReturnController::class, 'receiveReplacement'])
+        ->name('unit-returns.receive-replacement');
 
     Route::get('stock-monitoring', [StockMonitoringController::class, 'index'])
         ->middleware('role:admin_cabang,admin_gudang,super_admin,admin_pusat')

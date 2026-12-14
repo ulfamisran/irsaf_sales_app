@@ -103,7 +103,7 @@
                         @checked(old('awaits_replacement'))>
                     <span>
                         {{ __('Menunggu Penggantian Unit Baru') }}
-                        <span class="block text-xs font-normal text-slate-500 mt-1">{{ __('Unit pengganti harus spesifikasi yang sama (SKU / tipe sama).') }}</span>
+                        <span class="block text-xs font-normal text-slate-500 mt-1">{{ __('Retur menjadi Retur yang Menunggu. Setelah itu input SN unit pengganti (SKU sama) agar menjadi Retur Selesai.') }}</span>
                     </span>
                 </label>
             </div>

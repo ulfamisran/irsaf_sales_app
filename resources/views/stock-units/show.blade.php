@@ -168,7 +168,7 @@
                         <tr>
                             <th class="px-3 py-2 text-left text-xs font-medium text-slate-500 uppercase">{{ __('Tanggal') }}</th>
                             <th class="px-3 py-2 text-left text-xs font-medium text-slate-500 uppercase">{{ __('Status') }}</th>
-                            <th class="px-3 py-2 text-left text-xs font-medium text-slate-500 uppercase">{{ __('Penggantian') }}</th>
+                            <th class="px-3 py-2 text-left text-xs font-medium text-slate-500 uppercase">{{ __('Jenis') }}</th>
                             <th class="px-3 py-2 text-left text-xs font-medium text-slate-500 uppercase">{{ __('Penyesuaian Dana') }}</th>
                             <th class="px-3 py-2 text-left text-xs font-medium text-slate-500 uppercase">{{ __('Alasan') }}</th>
                             <th class="px-3 py-2 text-left text-xs font-medium text-slate-500 uppercase">{{ __('User') }}</th>
@@ -181,19 +181,29 @@
                                 <td class="px-3 py-2 whitespace-nowrap">{{ $ret->returned_at?->format('d/m/Y H:i') }}</td>
                                 <td class="px-3 py-2">
                                     {{ $ret->from_status }} → {{ $ret->to_status }}
+                                    <div class="text-xs mt-0.5 {{ $ret->isWaitingReplacement() ? 'text-amber-700 font-medium' : 'text-slate-500' }}">
+                                        {{ $ret->statusLabel() }}
+                                    </div>
                                     @if ($ret->cancelled_at)
-                                        <div class="text-xs text-slate-500 mt-0.5">{{ __('Dibatalkan') }} · {{ $ret->cancelled_at->format('d/m/Y H:i') }}</div>
+                                        <div class="text-xs text-slate-500 mt-0.5">{{ $ret->cancelled_at->format('d/m/Y H:i') }}</div>
                                         @if ($ret->cancel_reason)
                                             <div class="text-xs text-slate-500">{{ $ret->cancel_reason }}</div>
                                         @endif
                                     @endif
+                                    @if ($ret->replacement_serial_number)
+                                        <div class="text-xs text-emerald-700 mt-0.5">{{ __('Pengganti') }}: {{ $ret->replacement_serial_number }}</div>
+                                    @endif
                                 </td>
                                 <td class="px-3 py-2">
                                     @if ($ret->awaits_replacement)
-                                        <span class="text-amber-800 text-xs font-medium">{{ __('Menunggu unit pengganti') }}</span>
-                                        <div class="text-xs text-slate-500">{{ __('Spesifikasi sama') }}</div>
+                                        <span class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-800">{{ __('Retur & Ganti Unit') }}</span>
+                                        @if ($ret->isWaitingReplacement())
+                                            <div class="text-xs text-amber-700 mt-0.5">{{ __('Menunggu SN Pengganti') }}</div>
+                                        @elseif ($ret->replacement_serial_number)
+                                            <div class="text-xs text-emerald-700 mt-0.5">{{ __('Sudah Diganti') }}</div>
+                                        @endif
                                     @else
-                                        <span class="text-slate-500">{{ __('Tidak diganti') }}</span>
+                                        <span class="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">{{ __('Retur') }}</span>
                                     @endif
                                 </td>
                                 <td class="px-3 py-2">
@@ -209,13 +219,25 @@
                                             <div class="text-xs text-slate-500">{{ __('Kas penyesuaian dibatalkan') }}</div>
                                         @endif
                                     @else
-                                        <span class="text-slate-500">{{ __('Tidak ada') }}</span>
+                                        <span class="text-slate-500">{{ __('Tidak Ada') }}</span>
                                     @endif
                                 </td>
                                 <td class="px-3 py-2">{{ $ret->reason }}</td>
                                 <td class="px-3 py-2">{{ $ret->user?->name ?? '-' }}</td>
-                                <td class="px-3 py-2 text-right">
-                                    @if (! $ret->cancelled_at && auth()->user()?->canModule('unit-returns', 'cancel'))
+                                <td class="px-3 py-2 text-right space-y-2">
+                                    @if ($ret->isWaitingReplacement() && auth()->user()?->canModule('unit-returns', 'create'))
+                                        <form method="POST" action="{{ route('unit-returns.receive-replacement', $ret) }}" class="inline-block text-left"
+                                            data-swal-confirm="{{ __('Simpan unit pengganti dengan SKU yang sama? Retur akan menjadi Retur Selesai.') }}">
+                                            @csrf
+                                            <input type="text" name="replacement_serial_number" required
+                                                class="w-40 rounded-md border-gray-300 text-xs font-mono"
+                                                placeholder="{{ __('SN unit pengganti') }}">
+                                            <button type="submit" class="mt-1 inline-flex items-center px-2 py-1 rounded bg-emerald-600 text-white text-xs font-medium hover:bg-emerald-700">
+                                                {{ __('Input SN Pengganti') }}
+                                            </button>
+                                        </form>
+                                    @endif
+                                    @if (! $ret->cancelled_at && ! $ret->replacement_unit_id && auth()->user()?->canModule('unit-returns', 'cancel'))
                                         <form method="POST" action="{{ route('unit-returns.cancel', $ret) }}" class="inline-block text-left"
                                             data-swal-confirm="{{ __('Batalkan retur unit ini? Status unit, stok, dan kas penyesuaian akan dikembalikan.') }}"
                                             data-swal-confirm-color="#dc2626">
@@ -227,7 +249,7 @@
                                                 {{ __('Batalkan') }}
                                             </button>
                                         </form>
-                                    @else
+                                    @elseif (! $ret->isWaitingReplacement())
                                         <span class="text-slate-400 text-xs">—</span>
                                     @endif
                                 </td>

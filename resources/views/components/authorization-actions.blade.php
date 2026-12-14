@@ -23,13 +23,24 @@
     $rejectedButOpen = ($isService || $isRental)
         && $phase === 'rejected'
         && $model->status === ($isService ? \App\Models\Service::STATUS_OPEN : \App\Models\Rental::STATUS_OPEN);
+    $revokedButOpen = $phase === 'revoked'
+        && (
+            ($isService && $model->status === \App\Models\Service::STATUS_OPEN)
+            || ($isRental && $model->status === \App\Models\Rental::STATUS_OPEN)
+            || ($model instanceof \App\Models\Sale && $model->status === \App\Models\Sale::STATUS_OPEN)
+            || ($model instanceof \App\Models\Purchase && $model->status === \App\Models\Purchase::STATUS_OPEN)
+            || ($model instanceof \App\Models\Distribution && $model->status === \App\Models\Distribution::STATUS_OPEN)
+            || ($model instanceof \App\Models\UnitExchange && $model->status === \App\Models\UnitExchange::STATUS_OPEN)
+        );
 @endphp
 @if ($phase !== 'off' && $phase !== 'released')
     <div class="mb-4 rounded-xl border border-indigo-200 bg-indigo-50 p-4 text-sm text-indigo-950">
-        @if ($phase === 'draft' || $rejectedButOpen)
+        @if ($phase === 'draft' || $rejectedButOpen || $revokedButOpen)
             <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <p class="min-w-0">
-                    @if ($rejectedButOpen)
+                    @if ($revokedButOpen)
+                        {{ __('Otorisasi terakhir dibatalkan. Perbaiki data bila perlu, lalu ajukan ulang.') }}
+                    @elseif ($rejectedButOpen)
                         {{ __('Otorisasi ditolak. Perbaiki data bila perlu, lalu ajukan ulang.') }}
                     @elseif ($isService)
                         {{ __('Service open :no menunggu diajukan untuk otorisasi. Setelah disetujui, invoice bisa dipakai untuk pembelian sparepart.', ['no' => $number]) }}
