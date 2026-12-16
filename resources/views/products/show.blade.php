@@ -161,8 +161,8 @@
                             <tr class="hover:bg-slate-50/50">
                                 <td class="px-4 py-3 font-mono text-sm">{{ $u->serial_number }}</td>
                                 <td class="px-4 py-3">
-                                    <span class="px-2 py-1 rounded-lg text-xs font-medium {{ $u->status === 'in_stock' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-800' }}">
-                                        {{ $u->status }}
+                                    <span class="px-2 py-1 rounded-lg text-xs font-medium {{ $u->status === 'in_stock' ? 'bg-emerald-100 text-emerald-800' : ($u->status === 'deleted' ? 'bg-rose-100 text-rose-800' : 'bg-slate-100 text-slate-800') }}">
+                                        {{ $u->statusLabel() }}
                                     </span>
                                 </td>
                                 <td class="px-4 py-3">

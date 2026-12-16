@@ -5,17 +5,16 @@ namespace App\Http\Controllers;
 use App\Http\Requests\ProductRequest;
 use App\Http\Requests\ProductUnitRequest;
 use App\Models\Branch;
-use App\Models\DeletedProductUnit;
 use App\Models\Product;
 use App\Models\ProductUnit;
 use App\Models\Role;
-use App\Models\Stock;
 use App\Models\Warehouse;
 use App\Models\AuditLog;
 use App\Models\ProductUnitChangeLog;
 use App\Repositories\CategoryRepository;
 use App\Repositories\DistributorRepository;
 use App\Repositories\ProductRepository;
+use App\Services\ProductUnitDeletionService;
 use App\Services\StockMutationService;
 use App\Support\CatatRange;
 use Carbon\Carbon;
@@ -305,46 +304,20 @@ class ProductController extends Controller
                 ->with('error', __('Hanya unit dengan status In Stock yang dapat dihapus.'));
         }
 
-        $user = $request->user();
-        if (! $user->isSuperAdmin() && ! $user->isAdminPusat()) {
-            if ($unit->location_type === Stock::LOCATION_BRANCH) {
-                if (! $user->canAccessBranch((int) $unit->location_id)) {
-                    abort(403, __('Anda tidak dapat menghapus unit di cabang lain.'));
-                }
-            } elseif ($unit->location_type === Stock::LOCATION_WAREHOUSE) {
-                if (! $user->canAccessWarehouse((int) $unit->location_id)) {
-                    abort(403, __('Anda tidak dapat menghapus unit di gudang lain.'));
-                }
-            } else {
-                abort(403, __('Unauthorized.'));
-            }
-        }
-
         $validated = $request->validate([
             'reason' => ['required', 'string', 'max:500'],
         ], [
             'reason.required' => __('Alasan hapus wajib diisi.'),
         ]);
 
-        $serialNumber = $unit->serial_number;
-        DB::transaction(function () use ($unit, $product, $user, $validated) {
-            DeletedProductUnit::create([
-                'product_unit_id' => $unit->id,
-                'product_id' => $unit->product_id,
-                'serial_number' => $unit->serial_number,
-                'sku' => $product->sku,
-                'product_label' => trim(($product->brand ?? '').' '.($product->series ?? '')),
-                'location_type' => $unit->location_type,
-                'location_id' => $unit->location_id,
-                'status' => $unit->status,
-                'reason' => trim($validated['reason']),
-                'deleted_by' => $user->id,
-                'deleted_at' => now(),
-            ]);
-            $unit->delete();
-        });
+        try {
+            app(ProductUnitDeletionService::class)->delete($unit, $request->user(), $validated['reason']);
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            return redirect()->route('products.show', $product)
+                ->with('error', collect($e->errors())->flatten()->first() ?: __('Unit tidak dapat dihapus.'));
+        }
 
-        return redirect()->back()->with('success', __('Product unit :serial berhasil dihapus.', ['serial' => $serialNumber]));
+        return redirect()->back()->with('success', __('Product unit :serial berhasil dihapus.', ['serial' => $unit->serial_number]));
     }
 
     /**
@@ -366,6 +339,7 @@ class ProductController extends Controller
             ProductUnit::STATUS_NOT_IN_STOCK => __('Not in stock'),
             ProductUnit::STATUS_RETURE => __('Reture'),
             ProductUnit::STATUS_PENDING => __('Pending'),
+            ProductUnit::STATUS_DELETED => __('Hapus'),
         ];
 
         return view('products.units.edit', compact('product', 'unit', 'statusOptions'));

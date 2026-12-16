@@ -31,6 +31,7 @@ class ProductUnit extends Model
     public const STATUS_NOT_IN_STOCK = 'not_in_stock';
     public const STATUS_RETURE = 'reture';
     public const STATUS_PENDING = 'pending';
+    public const STATUS_DELETED = 'deleted';
 
     public const CHECK_UNCHECKED = 'unchecked';
     public const CHECK_CHECKED = 'checked';
@@ -130,6 +131,24 @@ class ProductUnit extends Model
     public function unitReturns(): HasMany
     {
         return $this->hasMany(ProductUnitReturn::class)->orderByDesc('returned_at')->orderByDesc('id');
+    }
+
+    public function statusLabel(): string
+    {
+        return match ((string) $this->status) {
+            self::STATUS_IN_STOCK => __('In Stock'),
+            self::STATUS_KEEP => __('Reserved'),
+            self::STATUS_RESERVED => __('Reserved (Damaged)'),
+            self::STATUS_SOLD => __('Sold'),
+            self::STATUS_IN_RENT => __('In Rent'),
+            self::STATUS_INACTIVE => __('Inactive'),
+            self::STATUS_CANCEL => __('Cancel'),
+            self::STATUS_NOT_IN_STOCK => __('Not in stock'),
+            self::STATUS_RETURE => __('Reture'),
+            self::STATUS_PENDING => __('Pending'),
+            self::STATUS_DELETED => __('Hapus'),
+            default => (string) $this->status,
+        };
     }
 }
 

@@ -68,7 +68,9 @@ class MovementHistoryService
         } else {
             $subtitle = __('Nomor serial tidak tersimpan sebagai unit, riwayat diambil dari transaksi yang menyebut serial ini.');
         }
-        if (! $unit && $deleted->isNotEmpty()) {
+        if ($unit && $unit->status === ProductUnit::STATUS_DELETED) {
+            $subtitle = trim($subtitle.' · '.__('Status Hapus'));
+        } elseif (! $unit && $deleted->isNotEmpty()) {
             $subtitle = trim($subtitle.' · '.__('Nomor serial sudah dihapus dari unit.'));
         }
 
@@ -632,6 +634,9 @@ class MovementHistoryService
             if (isset($changes['unit_return']) || isset($changes['unit_return_cancel']) || isset($changes['unit_return_replacement'])) {
                 continue;
             }
+            if (($changes['status']['new'] ?? null) === ProductUnit::STATUS_DELETED) {
+                continue;
+            }
             $isSkuMove = isset($changes['sku']);
             if ($isSkuMove) {
                 $fromSku = (string) ($changes['sku']['old'] ?? '-');
@@ -666,16 +671,18 @@ class MovementHistoryService
             $place = $this->locationName($row->location_type, (int) $row->location_id);
             $deletedOn = $row->deleted_at?->copy()->timezone('Asia/Makassar')->toDateString();
             $detail = trim((string) $row->serial_number.($place ? ' · '.$place : '').' · '.(string) $row->reason);
+            $unitId = $row->product_unit_id ? (int) $row->product_unit_id : null;
+            $unitStillExists = $unitId && ProductUnit::query()->whereKey($unitId)->exists();
             $this->push($events, $deletedOn, 90, [
                 'type' => __('Hapus Nomor Serial'),
                 'document' => 'HS-'.$row->id,
-                'actor' => $row->user?->name,
+                'actor' => $row->deleted_by_name ?: $row->user?->name,
                 'detail' => $detail,
-                'status' => __('Dihapus'),
+                'status' => __('Hapus'),
                 'direction' => 'out',
                 'location_key' => $this->placeKeyFromType($row->location_type, (int) $row->location_id),
                 'recorded_at' => $row->deleted_at,
-                'url' => null,
+                'url' => $unitStillExists ? $this->url('stock-units.show', $unitId) : null,
             ]);
         }
     }

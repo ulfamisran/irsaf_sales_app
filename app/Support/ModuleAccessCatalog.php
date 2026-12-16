@@ -90,6 +90,7 @@ class ModuleAccessCatalog
         ['slug' => 'daily-reports', 'name' => 'Laporan Harian', 'group' => 'Analitik', 'sort' => 330],
         ['slug' => 'landing-page', 'name' => 'Kelola Landing Page', 'group' => 'Pengaturan', 'sort' => 340],
         ['slug' => 'users', 'name' => 'Kelola User', 'group' => 'Pengaturan', 'sort' => 350],
+        ['slug' => 'unit-deletion-logs', 'name' => 'Riwayat Hapus Unit', 'group' => 'Pengaturan', 'sort' => 355],
         ['slug' => 'verification', 'name' => 'Verifikasi Transaksi', 'group' => 'Transaksi', 'sort' => 215],
     ];
 
@@ -146,6 +147,7 @@ class ModuleAccessCatalog
             'daily-reports.' => 'daily-reports',
             'landing-page.' => 'landing-page',
             'users.' => 'users',
+            'unit-deletion-logs.' => 'unit-deletion-logs',
             'admin-tx.edit-sale' => 'sales',
             'admin-tx.update-sale' => 'sales',
             'admin-tx.edit-service' => 'services',
@@ -195,6 +197,55 @@ class ModuleAccessCatalog
         self::backfillUnitSkuTransferGrants();
         self::backfillUnitReturnGrants();
         self::backfillGenerateBarcodeGrants();
+        self::backfillUnitDeletionLogGrants();
+    }
+
+    /**
+     * Pastikan Super Admin & Admin Pusat punya akses awal modul Riwayat Hapus Unit.
+     */
+    public static function backfillUnitDeletionLogGrants(): void
+    {
+        if (! Schema::hasTable('app_modules') || ! Schema::hasTable('role_module_permissions') || ! Schema::hasTable('roles')) {
+            return;
+        }
+
+        $moduleId = DB::table('app_modules')->where('slug', 'unit-deletion-logs')->value('id');
+        if (! $moduleId) {
+            return;
+        }
+
+        $roleIds = DB::table('roles')
+            ->whereIn('name', [Role::SUPER_ADMIN, Role::ADMIN_PUSAT])
+            ->pluck('id');
+        if ($roleIds->isEmpty()) {
+            return;
+        }
+
+        $now = now();
+        $rows = [];
+        foreach ($roleIds as $roleId) {
+            foreach (['select', 'delete'] as $action) {
+                $exists = DB::table('role_module_permissions')
+                    ->where('role_id', $roleId)
+                    ->where('module_id', $moduleId)
+                    ->where('action', $action)
+                    ->exists();
+                if ($exists) {
+                    continue;
+                }
+                $rows[] = [
+                    'role_id' => $roleId,
+                    'module_id' => $moduleId,
+                    'action' => $action,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ];
+            }
+        }
+
+        foreach (array_chunk($rows, 100) as $chunk) {
+            DB::table('role_module_permissions')->insert($chunk);
+        }
     }
 
     /**

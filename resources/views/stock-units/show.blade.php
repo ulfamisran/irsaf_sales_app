@@ -84,7 +84,7 @@
                     </div>
                     <div>
                         <p class="text-xs uppercase tracking-wider text-slate-500">{{ __('Status') }}</p>
-                        <p class="font-medium text-slate-800">{{ $unit->status }}</p>
+                        <p class="font-medium text-slate-800">{{ $unit->statusLabel() }}</p>
                     </div>
                     <div>
                         <p class="text-xs uppercase tracking-wider text-slate-500">{{ __('Lokasi') }}</p>

@@ -288,6 +288,12 @@ class UserActivityLogger
         if ($model === null && $action === UserActivityLog::CREATE) {
             $model = $this->recentModel($request);
         }
+        if ($model === null && $routeName === 'unit-deletion-logs.destroy') {
+            $serial = trim((string) $request->input('serial_number', ''));
+            if ($serial !== '') {
+                $model = ProductUnit::query()->where('serial_number', $serial)->first();
+            }
+        }
         // Prefer model kelas yang sesuai route (mis. Retur Unit → ProductUnitReturn),
         // meski redirect mengarah ke detail unit.
         if ($preferred !== null && $model !== null && ! ($model instanceof $preferred) && $action === UserActivityLog::CREATE) {
@@ -515,6 +521,7 @@ class UserActivityLogger
             'purchases.' => Purchase::class,
             'stock-mutations.' => Distribution::class,
             'products.units.' => ProductUnit::class,
+            'unit-deletion-logs.' => ProductUnit::class,
             'unit-sku-transfers.' => ProductUnitSkuTransfer::class,
             'unit-returns.' => ProductUnitReturn::class,
             'generate-barcodes.templates.' => BarcodeLabelTemplate::class,
@@ -739,6 +746,16 @@ class UserActivityLogger
             };
 
             return $this->withDocument($verb, $subject);
+        }
+
+        if ($route === 'products.units.destroy' || $route === 'unit-deletion-logs.destroy') {
+            $serial = $model instanceof ProductUnit
+                ? (string) $model->serial_number
+                : trim((string) $request->input('serial_number', $subject));
+            $reason = trim((string) $request->input('reason', ''));
+            $label = trim($serial.($reason !== '' ? ' · '.$reason : ''));
+
+            return $this->withDocument('Hapus Nomor Serial', $label !== '' ? $label : $subject);
         }
 
         if (str_starts_with($route, 'unit-sku-transfers')) {

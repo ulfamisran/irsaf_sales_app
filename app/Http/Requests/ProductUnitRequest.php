@@ -52,6 +52,7 @@ class ProductUnitRequest extends FormRequest
                     ProductUnit::STATUS_NOT_IN_STOCK,
                     ProductUnit::STATUS_RETURE,
                     ProductUnit::STATUS_PENDING,
+                    ProductUnit::STATUS_DELETED,
                 ]),
             ],
             'reason' => ['required', 'string', 'min:3', 'max:1000'],

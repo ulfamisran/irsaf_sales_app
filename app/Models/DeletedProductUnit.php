@@ -15,9 +15,11 @@ class DeletedProductUnit extends Model
         'product_label',
         'location_type',
         'location_id',
+        'location_name',
         'status',
         'reason',
         'deleted_by',
+        'deleted_by_name',
         'deleted_at',
     ];
 
@@ -36,5 +38,16 @@ class DeletedProductUnit extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class, 'deleted_by');
+    }
+
+    public function locationLabel(): string
+    {
+        $stored = trim((string) ($this->location_name ?? ''));
+        if ($stored !== '') {
+            return $stored;
+        }
+
+        return app(\App\Services\ProductUnitDeletionService::class)
+            ->locationLabel($this->location_type, $this->location_id ? (int) $this->location_id : null);
     }
 }

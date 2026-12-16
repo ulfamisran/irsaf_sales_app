@@ -395,13 +395,13 @@
                 @endif
 
                 <!-- Pengaturan -->
-                @if ($canManageAccess || $see('landing-page') || $see('users'))
+                @if ($canManageAccess || $see('landing-page') || $see('users') || $see('unit-deletion-logs'))
                 @php
                     $deviceRequestPending = ($user?->isStrictSuperAdmin() && \Illuminate\Support\Facades\Route::has('device-requests.index'))
                         ? \App\Models\UserDevice::pendingCount()
                         : 0;
                 @endphp
-                <li x-data="{ open: {{ request()->routeIs('landing-page.*', 'users.*', 'role-access.*', 'activity-logs.*', 'authorization-settings.*', 'device-requests.*', 'user-devices.*', 'device-ip-check.*') ? 'true' : 'false' }} }" class="pt-2">
+                <li x-data="{ open: {{ request()->routeIs('landing-page.*', 'users.*', 'role-access.*', 'activity-logs.*', 'authorization-settings.*', 'device-requests.*', 'user-devices.*', 'device-ip-check.*', 'unit-deletion-logs.*') ? 'true' : 'false' }} }" class="pt-2">
                     <p class="px-3 mb-2 text-xs font-semibold text-gray-500 uppercase tracking-wider">Pengaturan</p>
                     <button @click="open = !open" type="button" class="flex items-center justify-between w-full px-3 py-2.5 text-sm font-medium rounded-xl text-gray-300 hover:bg-white/5 hover:text-white transition-all duration-200 group">
                         <span class="flex items-center gap-3">
@@ -453,6 +453,9 @@
                         @endif
                         @if ($see('users'))
                             <li><x-sidebar-nav-link :href="route('users.index')" :active="request()->routeIs('users.*')">Kelola User</x-sidebar-nav-link></li>
+                        @endif
+                        @if ($see('unit-deletion-logs') && \Illuminate\Support\Facades\Route::has('unit-deletion-logs.index'))
+                            <li><x-sidebar-nav-link :href="route('unit-deletion-logs.index')" :active="request()->routeIs('unit-deletion-logs.*')">Riwayat Hapus Unit</x-sidebar-nav-link></li>
                         @endif
                     </ul>
                 </li>

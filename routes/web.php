@@ -187,6 +187,8 @@ Route::middleware(['auth', 'module.access', 'public.ip'])->group(function () {
     Route::delete('push/subscriptions', [\App\Http\Controllers\PushSubscriptionController::class, 'destroy'])->name('push.subscriptions.destroy');
 
     Route::get('activity-logs', [\App\Http\Controllers\UserActivityLogController::class, 'index'])->name('activity-logs.index');
+    Route::get('riwayat-hapus-unit', [\App\Http\Controllers\UnitDeletionLogController::class, 'index'])->name('unit-deletion-logs.index');
+    Route::post('riwayat-hapus-unit', [\App\Http\Controllers\UnitDeletionLogController::class, 'destroy'])->name('unit-deletion-logs.destroy');
     Route::get('role-access', [\App\Http\Controllers\RoleAccessController::class, 'index'])->name('role-access.index');
     Route::post('role-access', [\App\Http\Controllers\RoleAccessController::class, 'store'])->name('role-access.store');
     Route::get('role-access/{role}/edit', [\App\Http\Controllers\RoleAccessController::class, 'edit'])->name('role-access.edit');

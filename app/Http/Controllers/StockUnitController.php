@@ -121,6 +121,7 @@ class StockUnitController extends Controller
             ProductUnit::STATUS_INACTIVE => __('Inactive'),
             ProductUnit::STATUS_CANCEL => __('Cancel'),
             ProductUnit::STATUS_NOT_IN_STOCK => __('Not in stock'),
+            ProductUnit::STATUS_DELETED => __('Hapus'),
         ];
 
         $inStockCounts = (clone $countBase)
@@ -306,6 +307,7 @@ class StockUnitController extends Controller
             ProductUnit::STATUS_INACTIVE => __('Inactive'),
             ProductUnit::STATUS_CANCEL => __('Cancel'),
             ProductUnit::STATUS_NOT_IN_STOCK => __('Not in stock'),
+            ProductUnit::STATUS_DELETED => __('Hapus'),
         ];
 
         $inStockCounts = (clone $countBase)
@@ -410,6 +412,7 @@ class StockUnitController extends Controller
             ProductUnit::STATUS_INACTIVE => __('Inactive'),
             ProductUnit::STATUS_CANCEL => __('Cancel'),
             ProductUnit::STATUS_NOT_IN_STOCK => __('Not in stock'),
+            ProductUnit::STATUS_DELETED => __('Hapus'),
         ];
 
         $inStockCounts = (clone $countBase)
