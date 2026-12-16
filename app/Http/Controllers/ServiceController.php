@@ -23,6 +23,7 @@ use App\Services\StockMutationService;
 use App\Support\CatatRange;
 use App\Support\DefaultDateRange;
 use App\Support\DocumentSearch;
+use App\Support\LocationAvailableProducts;
 use App\Support\ExcelExporter;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\JsonResponse;
@@ -1231,27 +1232,7 @@ class ServiceController extends Controller
             return collect();
         }
 
-        return Product::query()
-            ->join('stocks', function ($join) use ($locationType, $locationId) {
-                $join->on('stocks.product_id', '=', 'products.id')
-                    ->where('stocks.location_type', $locationType)
-                    ->where('stocks.location_id', $locationId)
-                    ->where('stocks.quantity', '>', 0);
-            })
-            ->leftJoin('categories', 'categories.id', '=', 'products.category_id')
-            ->orderBy('categories.name')
-            ->orderBy('products.sku')
-            ->get([
-                'products.id',
-                'products.category_id',
-                'categories.name as category_name',
-                'products.sku',
-                'products.brand',
-                'products.series',
-                'products.purchase_price',
-                'products.selling_price',
-                'stocks.quantity as stock_qty',
-            ]);
+        return LocationAvailableProducts::forLocation($locationType, $locationId);
     }
 
     /**
@@ -1270,7 +1251,8 @@ class ServiceController extends Controller
                 'series' => (string) ($p->series ?? ''),
                 'label' => trim(($p->sku ?? '').' - '.($p->brand ?? '').' '.($p->series ?? '')),
                 'stock_qty' => (int) ($p->stock_qty ?? 0),
-                'uses_serial' => false,
+                'uses_serial' => (bool) ($p->uses_serial ?? false),
+                'serials' => is_array($p->serials ?? null) ? $p->serials : [],
             ];
         })->keyBy('id');
 
@@ -1299,6 +1281,7 @@ class ServiceController extends Controller
                     'label' => trim(($product->sku ?? '').' - '.($product->brand ?? '').' '.($product->series ?? '')),
                     'stock_qty' => (int) round((float) $mat->quantity),
                     'uses_serial' => false,
+                    'serials' => $mat->serialList(),
                 ]);
             }
         }
@@ -1323,8 +1306,24 @@ class ServiceController extends Controller
             $serialIds = array_values(array_unique(array_merge($serialIds, $tracked)));
         }
 
-        return $rows->map(function ($row) use ($serialIds) {
-            $row->uses_serial = in_array((int) $row->id, $serialIds, true);
+        $serialsByProduct = collect();
+        if ($ids !== [] && $locationId > 0) {
+            $serialsByProduct = ProductUnit::query()
+                ->whereIn('product_id', $ids)
+                ->where('location_type', $locationType)
+                ->where('location_id', $locationId)
+                ->where('status', ProductUnit::STATUS_IN_STOCK)
+                ->orderBy('serial_number')
+                ->get(['product_id', 'serial_number'])
+                ->groupBy('product_id')
+                ->map(fn ($rows) => $rows->pluck('serial_number')->values()->all());
+        }
+
+        return $rows->map(function ($row) use ($serialIds, $serialsByProduct) {
+            $row->uses_serial = in_array((int) $row->id, $serialIds, true) || (bool) ($row->uses_serial ?? false);
+            $existing = is_array($row->serials ?? null) ? $row->serials : [];
+            $fromUnits = $serialsByProduct->get((int) $row->id, []);
+            $row->serials = array_values(array_unique(array_merge($existing, $fromUnits)));
 
             return $row;
         })->values();

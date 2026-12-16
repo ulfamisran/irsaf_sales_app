@@ -31,7 +31,8 @@
             return (materialProducts || []).filter(p => {
                 if (categoryId && String(p.category_id || 0) !== String(categoryId)) return false;
                 if (!q) return true;
-                const hay = [p.sku, p.label, p.brand, p.series, p.category_name].map(v => String(v || '').toLowerCase()).join(' ');
+                const serials = Array.isArray(p.serials) ? p.serials.join(' ') : '';
+                const hay = [p.sku, p.label, p.brand, p.series, p.category_name, serials].map(v => String(v || '').toLowerCase()).join(' ');
                 return hay.includes(q);
             });
         }
@@ -115,6 +116,11 @@
                     return;
                 }
             }
+            const pending = String(row.dataset.pendingSerial || '').trim();
+            if (pending) {
+                preferred = Array.from(new Set([...(preferred || []), pending]));
+                delete row.dataset.pendingSerial;
+            }
             const preferredSet = new Set((preferred || []).map(String));
             const taken = new Set();
             document.querySelectorAll('#material-rows .material-row').forEach(other => {
@@ -191,7 +197,7 @@
                             </button>
                             <div class="material-product-dropdown hidden absolute z-30 mt-1 w-full rounded-md border border-gray-200 bg-white shadow-lg">
                                 <div class="p-2 border-b border-gray-100">
-                                    <input type="text" class="material-product-search w-full rounded-md border border-gray-300 py-2 px-3 text-sm" placeholder="Ketik SKU, merk, atau series..." autocomplete="off">
+                                    <input type="text" class="material-product-search w-full rounded-md border border-gray-300 py-2 px-3 text-sm" placeholder="Ketik SKU, SN, merk, atau series..." autocomplete="off">
                                 </div>
                                 <div class="material-product-list max-h-52 overflow-auto py-1"></div>
                                 <div class="material-product-empty hidden px-3 py-3 text-sm text-slate-500 text-center">Tidak ada produk yang cocok.</div>
@@ -247,9 +253,14 @@
             });
             search?.addEventListener('input', () => {
                 renderMaterialProductList(div, search.value || '');
+                const typed = String(search.value || '').trim().toLowerCase();
                 const exact = filteredMaterialProducts(catSel?.value || '', search.value || '')
-                    .find(p => String(p.sku || '').toLowerCase() === String(search.value || '').trim().toLowerCase());
-                if (exact && String(search.value || '').trim() !== '') {
+                    .find(p => String(p.sku || '').toLowerCase() === typed
+                        || (Array.isArray(p.serials) && p.serials.some(sn => String(sn).toLowerCase() === typed)));
+                if (exact && typed !== '') {
+                    const matchedSerial = (Array.isArray(exact.serials) ? exact.serials : [])
+                        .find(sn => String(sn).toLowerCase() === typed);
+                    if (matchedSerial) div.dataset.pendingSerial = matchedSerial;
                     setMaterialProduct(div, exact.id);
                 }
             });

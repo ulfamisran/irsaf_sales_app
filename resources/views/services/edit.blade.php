@@ -213,6 +213,7 @@
             'label' => (string) ($p->label ?? trim(($p->sku ?? '').' - '.($p->brand ?? '').' '.($p->series ?? ''))),
             'stock_qty' => (int) ($p->stock_qty ?? 0),
             'uses_serial' => (bool) ($p->uses_serial ?? false),
+            'serials' => is_array($p->serials ?? null) ? $p->serials : [],
         ])->values()->toArray();
         $editStockLocation = $service->stockLocation();
         $saldoMapBranch = $saldoMapBranch ?? [];

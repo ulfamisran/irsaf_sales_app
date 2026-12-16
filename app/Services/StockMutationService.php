@@ -459,6 +459,7 @@ class StockMutationService
             $product->loadMissing('category');
             if (! ($product->category?->requires_serial ?? true)) {
                 // Kategori non-serial: stok qty adalah sumber kebenaran — kurangi sesuai jumlah serial terjual.
+                $this->syncNonSerialStockFloor($product, $locationType, $locationId);
                 $stock = Stock::firstOrCreate(
                     [
                         'product_id' => $product->id,

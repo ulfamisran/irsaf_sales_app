@@ -183,6 +183,7 @@
             'label' => (string) ($p->label ?? trim(($p->sku ?? '').' - '.($p->brand ?? '').' '.($p->series ?? ''))),
             'stock_qty' => (int) ($p->stock_qty ?? 0),
             'uses_serial' => (bool) ($p->uses_serial ?? false),
+            'serials' => is_array($p->serials ?? null) ? $p->serials : [],
         ])->values()->toArray();
         $saldoMapBranch = $saldoMapBranch ?? [];
     @endphp
@@ -258,6 +259,7 @@
                     label: p.label || '',
                     stock_qty: Number(p.stock_qty || 0),
                     uses_serial: !!p.uses_serial,
+                    serials: Array.isArray(p.serials) ? p.serials : [],
                 }));
                 Object.keys(materialSerialCache).forEach(k => delete materialSerialCache[k]);
                 saldoMapBranch[locationId] = data.saldo_per_pm || {};
