@@ -11,7 +11,7 @@
 
         <div class="card-modern overflow-hidden">
             <div class="p-6" x-data="cashOutForm">
-                <form method="POST" action="{{ route('cash-flows.out.external.store') }}" class="space-y-5">
+                <form method="POST" action="{{ route('cash-flows.out.external.store') }}" class="space-y-5" data-once-submit data-submitting-label="{{ __('Menyimpan...') }}">
                     @csrf
 
                     @php
@@ -165,7 +165,7 @@
 
                     <div class="flex gap-3 pt-2">
                         <button type="submit" class="inline-flex items-center px-6 py-2.5 bg-indigo-600 border border-transparent rounded-lg font-semibold text-sm text-white hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed transition" :disabled="!canSubmit">
-                            {{ __('Simpan') }}
+                            <span x-text="submitting ? @json(__('Menyimpan...')) : @json(__('Simpan'))">{{ __('Simpan') }}</span>
                         </button>
                         <a href="{{ route('cash-flows.out.external.index') }}" class="inline-flex items-center px-4 py-2.5 bg-gray-200 border border-transparent rounded-lg font-semibold text-sm text-gray-700 hover:bg-gray-300">
                             {{ __('Batal') }}
@@ -184,6 +184,7 @@
     <script>
         document.addEventListener('alpine:init', () => {
             Alpine.data('cashOutForm', () => ({
+                submitting: false,
                 canChooseLocation: @json($canChooseLocation ?? false),
                 locationType: '{{ old('location_type', $defaultLocationType ?? 'branch') }}',
                 branchId: '{{ old('branch_id', ($lockedToBranch ?? false) ? auth()->user()->branch_id : '') }}',
@@ -307,6 +308,24 @@
                     } catch (e) { console.error('loadFormData failed', e); }
                 },
                 init() {
+                    const form = this.$el.querySelector('form');
+                    form?.addEventListener('submit', (event) => {
+                        if (this.submitting) {
+                            event.preventDefault();
+                            return;
+                        }
+                        if (!this.canSubmit) {
+                            event.preventDefault();
+                            return;
+                        }
+                        this.submitting = true;
+                    });
+                    form?.addEventListener('once-submit:reset', () => {
+                        this.submitting = false;
+                    });
+                    window.addEventListener('pageshow', (event) => {
+                        if (event.persisted) this.submitting = false;
+                    });
                     @if(old('items'))
                     const oldItems = @json(old('items'));
                     if (Array.isArray(oldItems) && oldItems.length > 0) {
@@ -328,5 +347,6 @@
             }));
         });
     </script>
+    @include('partials.once-submit-script')
 </x-app-layout>
 

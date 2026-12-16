@@ -19,7 +19,7 @@
             </div>
         @endif
 
-        <form method="POST" action="{{ route('mutasi-dana.store') }}" id="mutasiForm" class="card-modern p-6 space-y-6">
+        <form method="POST" action="{{ route('mutasi-dana.store') }}" id="mutasiForm" class="card-modern p-6 space-y-6" data-once-submit data-submitting-label="{{ __('Memproses...') }}">
             @csrf
 
             {{-- Location --}}
@@ -134,6 +134,7 @@
         const descSection = document.getElementById('desc-section');
         const submitSection = document.getElementById('submit-section');
         const submitBtn = document.getElementById('submitBtn');
+        const mutasiForm = document.getElementById('mutasiForm');
 
         const warehouses = @json($warehouses);
         const branches = @json($branches);
@@ -276,8 +277,13 @@
         });
 
         destSelect.addEventListener('change', validateForm);
+        mutasiForm.addEventListener('once-submit:reset', validateForm);
 
         function validateForm() {
+            if (mutasiForm?.dataset.submitting === '1') {
+                submitBtn.disabled = true;
+                return;
+            }
             const sourceOk = sourceSelect.value !== '';
             const destOk = destSelect.value !== '';
             const amt = parseRupiah(amountDisplay.value);
@@ -321,5 +327,6 @@
         })();
     });
     </script>
+    @include('partials.once-submit-script')
     @endpush
 </x-app-layout>

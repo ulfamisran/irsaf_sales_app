@@ -11,7 +11,7 @@
 
         <div class="card-modern overflow-hidden">
             <div class="p-6" x-data="cashInForm">
-                <form method="POST" action="{{ route('cash-flows.in.store') }}" class="space-y-4">
+                <form method="POST" action="{{ route('cash-flows.in.store') }}" class="space-y-4" data-once-submit data-submitting-label="{{ __('Menyimpan...') }}">
                     @csrf
 
                     @php
@@ -178,5 +178,6 @@
             }));
         });
     </script>
+    @include('partials.once-submit-script')
 </x-app-layout>
 
