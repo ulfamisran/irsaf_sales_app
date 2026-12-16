@@ -8,7 +8,7 @@
     </x-slot>
 
     <div class="py-12">
-        <div class="max-w-4xl mx-auto sm:px-6 lg:px-8">
+        <div class="max-w-6xl mx-auto sm:px-6 lg:px-8">
             @if (session('error'))
                 <div class="mb-4 rounded-md bg-red-50 p-4 text-red-800 {{ session('release_incomplete') ? 'ring-2 ring-amber-400' : '' }}">{{ session('error') }}</div>
             @endif
@@ -202,55 +202,38 @@
     @php
         $editPaymentMethods = ($paymentMethods ?? collect())->map(fn ($m) => ['id' => $m->id, 'label' => $m->display_label])->values()->toArray();
         $editOldPayments = old('payments', ($service->payments ?? collect())->map(fn ($p) => ['payment_method_id' => $p->payment_method_id, 'amount' => (float)$p->amount, 'notes' => $p->notes])->toArray());
-        $editOldMaterials = old('materials', ($service->serviceMaterials ?? collect())->map(fn ($m) => ['product_id' => $m->product_id, 'quantity' => (int)$m->quantity, 'price' => (float)$m->price, 'notes' => $m->notes])->toArray());
+        $editOldMaterials = old('materials', ($service->serviceMaterials ?? collect())->map(fn ($m) => ['product_id' => $m->product_id, 'quantity' => (int)$m->quantity, 'price' => (float)$m->price, 'notes' => $m->notes, 'serial_numbers' => $m->serialList()])->toArray());
         $editMaterialProducts = ($materialProducts ?? collect())->map(fn ($p) => [
             'id' => $p->id,
             'category_id' => (int) ($p->category_id ?? 0),
             'category_name' => (string) ($p->category_name ?? '-'),
-            'label' => trim(($p->sku ?? '').' - '.($p->brand ?? '').' '.($p->series ?? '')),
+            'sku' => (string) ($p->sku ?? ''),
+            'brand' => (string) ($p->brand ?? ''),
+            'series' => (string) ($p->series ?? ''),
+            'label' => (string) ($p->label ?? trim(($p->sku ?? '').' - '.($p->brand ?? '').' '.($p->series ?? ''))),
             'stock_qty' => (int) ($p->stock_qty ?? 0),
+            'uses_serial' => (bool) ($p->uses_serial ?? false),
         ])->values()->toArray();
+        $editStockLocation = $service->stockLocation();
         $saldoMapBranch = $saldoMapBranch ?? [];
     @endphp
     <script>
         const editPaymentMethods = @json($editPaymentMethods);
         const editOldPayments = @json($editOldPayments);
         const editOldMaterials = @json($editOldMaterials);
-        const editMaterialProducts = @json($editMaterialProducts);
+        let materialProducts = @json($editMaterialProducts);
+        const editMaterialProducts = materialProducts;
         const saldoMapBranch = @json($saldoMapBranch);
         const fixedBranchId = @json($service->branch_id);
+        const materialLocationType = @json(($editStockLocation[0] ?? 'branch'));
+        const materialLocationId = @json(($editStockLocation[1] ?? null));
+        const materialServiceId = @json($service->id);
+        const appBase = @json(request()->getBaseUrl());
         const sparepartPurchasesTotal = @json(round((float) (($service->sparePartServicePurchases ?? collect())->sum('total')), 2));
         const paymentRows = document.getElementById('payment-rows');
         let paymentIdx = 0;
         function paymentOpts() {
             return '<option value="">Pilih</option>' + editPaymentMethods.map(m => `<option value="${m.id}">${m.label}</option>`).join('');
-        }
-        function materialProductOpts(selectedId = null) {
-            return '<option value="">Pilih produk in-stock</option>' + editMaterialProducts.map(p => {
-                const selected = selectedId && p.id == selectedId ? 'selected' : '';
-                return `<option value="${p.id}" ${selected}>${p.label} (Stok: ${Number(p.stock_qty || 0).toLocaleString('id-ID')})</option>`;
-            }).join('');
-        }
-        function materialCategoryOpts(selectedCategoryId = null) {
-            const categoryMap = {};
-            editMaterialProducts.forEach(p => {
-                const cid = String(p.category_id || 0);
-                if (cid === '0') return;
-                if (!categoryMap[cid]) categoryMap[cid] = p.category_name || '-';
-            });
-            const keys = Object.keys(categoryMap).sort((a, b) => categoryMap[a].localeCompare(categoryMap[b], 'id'));
-            return '<option value="">Pilih kategori</option>' + keys.map(cid => {
-                const selected = selectedCategoryId && String(selectedCategoryId) === String(cid) ? 'selected' : '';
-                return `<option value="${cid}" ${selected}>${categoryMap[cid]}</option>`;
-            }).join('');
-        }
-        function materialProductOptsByCategory(selectedId = null, categoryId = null) {
-            return '<option value="">Pilih produk in-stock</option>' + editMaterialProducts
-                .filter(p => !categoryId || String(p.category_id || 0) === String(categoryId))
-                .map(p => {
-                    const selected = selectedId && p.id == selectedId ? 'selected' : '';
-                    return `<option value="${p.id}" ${selected}>${p.label} (Stok: ${Number(p.stock_qty || 0).toLocaleString('id-ID')})</option>`;
-                }).join('');
         }
         function addPayRow(p = {}) {
             const i = paymentIdx++;
@@ -284,13 +267,12 @@
 
         function totalMaterialsPrice() {
             let total = 0;
-            document.querySelectorAll('#material-rows input[name*="[quantity]"]').forEach((qtyInput) => {
-                const row = qtyInput.closest('.grid');
-                const productSelect = row?.querySelector('select[name*="[product_id]"]');
-                const priceInput = row?.querySelector('input[name*="[price]"]');
-                const productVal = String(productSelect?.value || '').trim();
+            document.querySelectorAll('#material-rows .material-row').forEach((row) => {
+                const productVal = String(row.querySelector('.material-product-id')?.value || '').trim();
+                const qtyInput = row.querySelector('.material-qty-input');
+                const priceInput = row.querySelector('.material-price-input');
                 if (!productVal) return;
-                const qty = toQty(qtyInput.value || 0);
+                const qty = toQty(qtyInput?.value || 0);
                 const price = toNumber(priceInput?.value || 0);
                 if (qty > 0 && price > 0) total += qty * price;
             });
@@ -321,68 +303,30 @@
         refresh();
 
         const materialRows = document.getElementById('material-rows');
-        let materialIdx = 0;
-        function addMaterialRow(pref = {}) {
-            if (!materialRows) return;
-            const i = materialIdx++;
-            const div = document.createElement('div');
-            div.className = 'grid grid-cols-1 md:grid-cols-5 gap-2 items-end';
-            div.innerHTML = `
-                <div class="md:col-span-2">
-                    <select class="material-category-select block w-full rounded-md border-gray-300">
-                        ${materialCategoryOpts(pref.category_id)}
-                    </select>
-                </div>
-                <div class="md:col-span-1">
-                    <select name="materials[${i}][product_id]" class="material-product-select block w-full rounded-md border-gray-300" required>
-                        ${materialProductOptsByCategory(pref.product_id, pref.category_id)}
-                    </select>
-                </div>
-                <div>
-                    <input type="number" name="materials[${i}][quantity]" step="1" min="1" class="block w-full rounded-md border-gray-300" placeholder="Qty" required>
-                </div>
-                <div>
-                    <input type="text" name="materials[${i}][price]" data-rupiah="true" class="block w-full rounded-md border-gray-300" placeholder="Harga" required>
-                </div>
-                <div class="flex gap-2">
-                    <input type="text" name="materials[${i}][notes]" class="block w-full rounded-md border-gray-300" placeholder="Catatan">
-                    <button type="button" class="remove-material px-3 py-2 bg-red-100 text-red-700 rounded">-</button>
-                </div>
-            `;
-            materialRows.appendChild(div);
-            const catSel = div.querySelector('.material-category-select');
-            const prodSel = div.querySelector('.material-product-select');
-            catSel?.addEventListener('change', () => {
-                const currentProd = prodSel?.value || '';
-                if (prodSel) {
-                    prodSel.innerHTML = materialProductOptsByCategory(currentProd, catSel.value || '');
-                    if (currentProd && !Array.from(prodSel.options).some(o => o.value === currentProd)) {
-                        prodSel.value = '';
-                    }
-                }
-                refresh();
-            });
-            if (pref.quantity) div.querySelector('input[name*="[quantity]"]').value = pref.quantity;
-            if (pref.price) div.querySelector('input[name*="[price]"]').value = pref.price;
-            if (pref.notes) div.querySelector('input[name*="[notes]"]').value = pref.notes || '';
-            if (window.attachRupiahFormatter) window.attachRupiahFormatter();
-            div.querySelectorAll('input,select').forEach(el => el.addEventListener('input', refresh));
-            div.querySelector('.remove-material')?.addEventListener('click', () => { div.remove(); refresh(); });
-        }
+        let materialIndex = 0;
+        window.getServiceMaterialLocation = function () {
+            return { location_type: materialLocationType, location_id: materialLocationId, service_id: materialServiceId };
+        };
+        window.refreshServiceMaterialTotals = refresh;
+        @include('services.partials.material-rows-script')
         if (Array.isArray(editOldMaterials) && editOldMaterials.length > 0) {
             editOldMaterials.forEach(m => addMaterialRow(m));
         }
         document.getElementById('add-material')?.addEventListener('click', () => addMaterialRow());
-        refresh();
-        document.querySelectorAll('#material-rows select[name*="[product_id]"]').forEach(select => {
-            const row = select.closest('.grid');
-            const catSel = row?.querySelector('.material-category-select');
-            const currentCat = catSel?.value || '';
-            const current = select.value;
-            if (catSel) catSel.innerHTML = materialCategoryOpts(currentCat);
-            select.innerHTML = materialProductOptsByCategory(current, currentCat);
-            if (current && Array.from(select.options).some(o => o.value === current)) select.value = current;
+        document.querySelector('form')?.addEventListener('submit', function (e) {
+            const rows = Array.from(document.querySelectorAll('#material-rows .material-row'));
+            for (const row of rows) {
+                const productId = row.querySelector('.material-product-id')?.value || '';
+                if (!productId) continue;
+                const product = findMaterialProduct(productId);
+                if (product?.uses_serial && selectedMaterialSerials(row).length === 0) {
+                    e.preventDefault();
+                    alert(@json(__('Pilih minimal satu SN untuk produk berserial.')));
+                    return;
+                }
+            }
         });
+        refresh();
 
         document.getElementById('customer_id')?.addEventListener('change', function() {
             document.getElementById('new-customer-fields').style.display = this.value ? 'none' : '';

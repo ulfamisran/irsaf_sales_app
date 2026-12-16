@@ -31,6 +31,7 @@ use App\Http\Controllers\MovementHistoryController;
 use App\Http\Controllers\StockUnitController;
 use App\Http\Controllers\UnitSkuTransferController;
 use App\Http\Controllers\UnitReturnController;
+use App\Http\Controllers\GenerateBarcodeController;
 use App\Http\Controllers\DeviceIpCheckController;
 use App\Http\Controllers\DeviceRegistrationRequestController;
 use App\Http\Controllers\UserDeviceController;
@@ -290,6 +291,27 @@ Route::middleware(['auth', 'module.access', 'public.ip'])->group(function () {
         ->name('unit-returns.cancel');
     Route::post('unit-returns/{unitReturn}/receive-replacement', [UnitReturnController::class, 'receiveReplacement'])
         ->name('unit-returns.receive-replacement');
+
+    Route::get('generate-barcodes', [GenerateBarcodeController::class, 'index'])
+        ->name('generate-barcodes.index');
+    Route::get('generate-barcodes/create', [GenerateBarcodeController::class, 'create'])
+        ->name('generate-barcodes.create');
+    Route::post('generate-barcodes', [GenerateBarcodeController::class, 'store'])
+        ->name('generate-barcodes.store');
+    Route::get('generate-barcodes/print', [GenerateBarcodeController::class, 'printForm'])
+        ->name('generate-barcodes.print-form');
+    Route::post('generate-barcodes/print', [GenerateBarcodeController::class, 'print'])
+        ->name('generate-barcodes.print');
+    Route::get('generate-barcodes/history', [GenerateBarcodeController::class, 'history'])
+        ->name('generate-barcodes.history');
+    Route::get('generate-barcodes/templates', [GenerateBarcodeController::class, 'templates'])
+        ->name('generate-barcodes.templates');
+    Route::post('generate-barcodes/templates', [GenerateBarcodeController::class, 'storeTemplate'])
+        ->name('generate-barcodes.templates.store');
+    Route::put('generate-barcodes/templates/{template}', [GenerateBarcodeController::class, 'updateTemplate'])
+        ->name('generate-barcodes.templates.update');
+    Route::post('generate-barcodes/{temp}/cancel', [GenerateBarcodeController::class, 'cancel'])
+        ->name('generate-barcodes.cancel');
 
     Route::get('stock-monitoring', [StockMonitoringController::class, 'index'])
         ->middleware('role:admin_cabang,admin_gudang,super_admin,admin_pusat')
@@ -597,6 +619,9 @@ Route::middleware(['auth', 'module.access', 'public.ip'])->group(function () {
         ->middleware('role:super_admin,admin_pusat')
         ->only(['edit', 'update']);
 
+    Route::get('services/available-serials', [ServiceController::class, 'availableSerials'])
+        ->middleware('role:admin_cabang,kasir,admin_gudang,super_admin,admin_pusat')
+        ->name('services.available-serials');
     Route::get('services/{service}/invoice', [ServiceController::class, 'invoice'])
         ->middleware('role:admin_cabang,kasir,admin_gudang')
         ->name('services.invoice');

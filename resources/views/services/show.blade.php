@@ -153,7 +153,12 @@
                                         @php $subtotal = (float) $mat->price * (float) $mat->quantity; @endphp
                                         <tr>
                                             <td class="px-3 py-2">{{ $idx + 1 }}</td>
-                                            <td class="px-3 py-2 font-medium">{{ $mat->name }}</td>
+                                            <td class="px-3 py-2 font-medium">
+                                                {{ $mat->name }}
+                                                @if ($mat->serialList() !== [])
+                                                    <div class="text-xs font-normal text-slate-500 font-mono mt-0.5">SN: {{ implode(', ', $mat->serialList()) }}</div>
+                                                @endif
+                                            </td>
                                             <td class="px-3 py-2 text-right">{{ number_format((float) $mat->quantity, 2, ',', '.') }}</td>
                                             <td class="px-3 py-2 text-right">{{ number_format((float) $mat->price, 0, ',', '.') }}</td>
                                             <td class="px-3 py-2 text-right">{{ number_format($subtotal, 0, ',', '.') }}</td>

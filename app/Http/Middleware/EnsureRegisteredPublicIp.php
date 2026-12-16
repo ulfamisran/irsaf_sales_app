@@ -23,6 +23,7 @@ class EnsureRegisteredPublicIp
         'saldo-adjustment.',
         'unit-sku-transfers.',
         'unit-returns.',
+        'generate-barcodes.',
     ];
 
     public function __construct(

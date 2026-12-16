@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\AuthorizationRequest;
 use App\Models\AuthorizationSetting;
+use App\Models\BarcodeLabelTemplate;
 use App\Models\Branch;
 use App\Models\CashFlow;
 use App\Models\Category;
@@ -22,6 +23,8 @@ use App\Models\ProductUnitSkuTransfer;
 use App\Models\Purchase;
 use App\Models\Rental;
 use App\Models\Sale;
+use App\Models\SerialBarcodePrintBatch;
+use App\Models\SerialBarcodeTemp;
 use App\Models\Service;
 use App\Models\Stock;
 use App\Models\StockMutation;
@@ -418,6 +421,9 @@ class UserActivityLogger
             || $model instanceof ProductUnit
             || $model instanceof ProductUnitReturn
             || $model instanceof ProductUnitSkuTransfer
+            || $model instanceof SerialBarcodeTemp
+            || $model instanceof SerialBarcodePrintBatch
+            || $model instanceof BarcodeLabelTemplate
             || $model instanceof Customer
             || $model instanceof Category
             || $model instanceof Distributor
@@ -511,6 +517,9 @@ class UserActivityLogger
             'products.units.' => ProductUnit::class,
             'unit-sku-transfers.' => ProductUnitSkuTransfer::class,
             'unit-returns.' => ProductUnitReturn::class,
+            'generate-barcodes.templates.' => BarcodeLabelTemplate::class,
+            'generate-barcodes.print' => SerialBarcodePrintBatch::class,
+            'generate-barcodes.' => SerialBarcodeTemp::class,
             'products.' => Product::class,
             'customers.' => Customer::class,
             'categories.' => Category::class,
@@ -751,6 +760,36 @@ class UserActivityLogger
                 str_contains($route, 'cancel') => 'Batal Retur Unit',
                 str_contains($route, 'receive-replacement') => 'Terima Unit Pengganti',
                 default => 'Retur Unit',
+            };
+
+            return $this->withDocument($title, $label);
+        }
+
+        if (str_starts_with($route, 'generate-barcodes')) {
+            if (str_contains($route, 'templates')) {
+                $label = $model instanceof BarcodeLabelTemplate
+                    ? trim($model->name.' '.$model->width_mm.'x'.$model->height_mm.'mm')
+                    : $subject;
+
+                return $this->withDocument(
+                    $action === UserActivityLog::CREATE ? 'Tambah Template Barcode' : 'Ubah Template Barcode',
+                    $label
+                );
+            }
+
+            if (str_contains($route, 'print')) {
+                $label = $model instanceof SerialBarcodePrintBatch
+                    ? trim($model->batch_code.' · '.$model->label_count.' label')
+                    : $subject;
+
+                return $this->withDocument('Cetak Barcode', $label);
+            }
+
+            $label = $model instanceof SerialBarcodeTemp ? (string) $model->serial_number : $subject;
+
+            $title = match (true) {
+                str_contains($route, 'cancel') => 'Batal Antrian Barcode',
+                default => 'Tambah SN Barcode',
             };
 
             return $this->withDocument($title, $label);

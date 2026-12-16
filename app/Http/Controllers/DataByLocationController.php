@@ -6,6 +6,7 @@ use App\Models\Customer;
 use App\Models\Distributor;
 use App\Models\PaymentMethod;
 use App\Models\Product;
+use App\Models\ProductUnit;
 use App\Models\Stock;
 use App\Services\KasBalanceService;
 use Illuminate\Http\JsonResponse;
@@ -150,7 +151,7 @@ class DataByLocationController extends Controller
         $locationType = $branchId ? Stock::LOCATION_BRANCH : Stock::LOCATION_WAREHOUSE;
         $locationId = $branchId ?: $warehouseId;
 
-        return Product::query()
+        $rows = Product::query()
             ->join('stocks', function ($join) use ($locationType, $locationId) {
                 $join->on('stocks.product_id', '=', 'products.id')
                     ->where('stocks.location_type', $locationType)
@@ -171,14 +172,61 @@ class DataByLocationController extends Controller
                 'products.selling_price',
                 'stocks.quantity as stock_qty',
             ])
-            ->map(fn ($p) => [
-                'id' => (int) $p->id,
-                'category_id' => (int) ($p->category_id ?? 0),
-                'category_name' => (string) ($p->category_name ?? '-'),
-                'label' => trim(($p->sku ?? '').' - '.($p->brand ?? '').' '.($p->series ?? '')),
-                'stock_qty' => (int) ($p->stock_qty ?? 0),
-            ])
-            ->values()
+            ->map(function ($p) {
+                return [
+                    'id' => (int) $p->id,
+                    'category_id' => (int) ($p->category_id ?? 0),
+                    'category_name' => (string) ($p->category_name ?? '-'),
+                    'sku' => (string) ($p->sku ?? ''),
+                    'label' => trim(($p->sku ?? '').' - '.($p->brand ?? '').' '.($p->series ?? '')),
+                    'stock_qty' => (int) ($p->stock_qty ?? 0),
+                    'uses_serial' => false,
+                ];
+            })
+            ->values();
+
+        $serialIds = $this->serialTrackedProductIds(
+            $rows->pluck('id')->all(),
+            $locationType,
+            $locationId
+        );
+
+        return $rows->map(function (array $row) use ($serialIds) {
+            $row['uses_serial'] = in_array($row['id'], $serialIds, true);
+
+            return $row;
+        })->all();
+    }
+
+    /**
+     * @param  list<int>  $productIds
+     * @return list<int>
+     */
+    private function serialTrackedProductIds(array $productIds, string $locationType, int $locationId): array
+    {
+        if ($productIds === []) {
+            return [];
+        }
+
+        $withUnits = ProductUnit::query()
+            ->whereIn('product_id', $productIds)
+            ->where('location_type', $locationType)
+            ->where('location_id', $locationId)
+            ->where('status', ProductUnit::STATUS_IN_STOCK)
+            ->distinct()
+            ->pluck('product_id')
+            ->map(fn ($id) => (int) $id)
             ->all();
+
+        $tracked = Product::query()
+            ->with('category')
+            ->whereIn('id', $productIds)
+            ->get()
+            ->filter(fn (Product $product) => $product->requiresSerialTracking())
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        return array_values(array_unique(array_merge($withUnits, $tracked)));
     }
 }

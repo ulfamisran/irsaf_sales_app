@@ -10,6 +10,7 @@ use App\Models\ExpenseCategory;
 use App\Models\CashFlow;
 use App\Models\PaymentMethod;
 use App\Models\Product;
+use App\Models\ProductUnit;
 use App\Models\Service;
 use App\Models\ServiceMaterial;
 use App\Models\Stock;
@@ -24,6 +25,7 @@ use App\Support\DefaultDateRange;
 use App\Support\DocumentSearch;
 use App\Support\ExcelExporter;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -314,11 +316,85 @@ class ServiceController extends Controller
             : ($warehouseIdForData
                 ? $this->getInStockProductsForLocation(Stock::LOCATION_WAREHOUSE, (int) $warehouseIdForData)
                 : collect());
+        $materialProducts = $this->mapMaterialProducts($materialProducts, $defaultLocationType === 'warehouse' ? Stock::LOCATION_WAREHOUSE : Stock::LOCATION_BRANCH, (int) ($defaultLocationId ?? 0));
 
         $branchIds = $branches->pluck('id')->toArray();
         $saldoMapBranch = (new KasBalanceService)->getSaldoPerBranchAndPm($branchIds);
 
         return view('services.create', compact('branches', 'warehouses', 'customers', 'paymentMethods', 'saldoMapBranch', 'materialProducts', 'defaultLocationType', 'defaultLocationId'));
+    }
+
+    public function availableSerials(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'product_id' => ['required', 'exists:products,id'],
+            'location_type' => ['nullable', 'in:branch,warehouse'],
+            'location_id' => ['nullable', 'integer', 'min:1'],
+            'branch_id' => ['nullable', 'exists:branches,id'],
+            'warehouse_id' => ['nullable', 'exists:warehouses,id'],
+            'service_id' => ['nullable', 'exists:services,id'],
+        ]);
+
+        $user = $request->user();
+        $locationType = (string) ($validated['location_type'] ?? '');
+        $locationId = (int) ($validated['location_id'] ?? 0);
+        if ($locationId <= 0 && ! empty($validated['warehouse_id'])) {
+            $locationType = Stock::LOCATION_WAREHOUSE;
+            $locationId = (int) $validated['warehouse_id'];
+        } elseif ($locationId <= 0 && ! empty($validated['branch_id'])) {
+            $locationType = Stock::LOCATION_BRANCH;
+            $locationId = (int) $validated['branch_id'];
+        }
+
+        if (! $user->isSuperAdminOrAdminPusat()) {
+            if ($user->warehouse_id) {
+                $locationType = Stock::LOCATION_WAREHOUSE;
+                $locationId = (int) $user->warehouse_id;
+            } elseif ($user->branch_id) {
+                $locationType = Stock::LOCATION_BRANCH;
+                $locationId = (int) $user->branch_id;
+            }
+        }
+
+        $product = Product::with('category')->find((int) $validated['product_id']);
+        $usesSerial = $product ? $this->productUsesSerial($product, $locationType, $locationId) : false;
+
+        if (! $product || $locationId <= 0 || ! $usesSerial) {
+            return response()->json([
+                'uses_serial' => false,
+                'serial_numbers' => [],
+            ]);
+        }
+
+        $serials = ProductUnit::query()
+            ->where('product_id', $product->id)
+            ->where('location_type', $locationType)
+            ->where('location_id', $locationId)
+            ->where('status', ProductUnit::STATUS_IN_STOCK)
+            ->orderBy('serial_number')
+            ->limit(500)
+            ->pluck('serial_number')
+            ->all();
+
+        if (! empty($validated['service_id'])) {
+            $service = Service::query()->find((int) $validated['service_id']);
+            if ($service) {
+                $this->authorizeServiceAccess($service);
+                $used = ServiceMaterial::query()
+                    ->where('service_id', $service->id)
+                    ->where('product_id', $product->id)
+                    ->get()
+                    ->flatMap(fn (ServiceMaterial $mat) => $mat->serialList())
+                    ->all();
+                $serials = array_values(array_unique(array_merge($serials, $used)));
+                sort($serials);
+            }
+        }
+
+        return response()->json([
+            'uses_serial' => true,
+            'serial_numbers' => $serials,
+        ]);
     }
 
     public function store(ServiceRequest $request): RedirectResponse
@@ -454,7 +530,12 @@ class ServiceController extends Controller
             ->get(['id', 'jenis_pembayaran', 'nama_bank', 'atas_nama_bank', 'no_rekening']);
         $stockLocation = $service->stockLocation();
         $materialProducts = $stockLocation
-            ? $this->getInStockProductsForLocation($stockLocation[0], $stockLocation[1])
+            ? $this->mapMaterialProducts(
+                $this->getInStockProductsForLocation($stockLocation[0], $stockLocation[1]),
+                $stockLocation[0],
+                $stockLocation[1],
+                $service
+            )
             : collect();
 
         $kasBalanceService = new KasBalanceService();
@@ -581,6 +662,8 @@ class ServiceController extends Controller
             'materials' => ['required', 'array', 'min:1'],
             'materials.*.product_id' => ['required', 'exists:products,id'],
             'materials.*.quantity' => ['required', 'integer', 'min:1'],
+            'materials.*.serial_numbers' => ['nullable', 'array'],
+            'materials.*.serial_numbers.*' => ['nullable', 'string', 'max:191'],
             'materials.*.price' => ['required', 'numeric', 'min:0'],
             'materials.*.notes' => ['nullable', 'string'],
         ]);
@@ -607,11 +690,18 @@ class ServiceController extends Controller
             abort(404);
         }
 
-        CashFlow::where('reference_type', CashFlow::REFERENCE_EXPENSE)
-            ->where('reference_id', $material->id)
-            ->where('expense_category_id', $this->getSparepartExpenseCategoryId())
-            ->delete();
-        $material->delete();
+        try {
+            DB::transaction(function () use ($service, $material) {
+                $this->restoreMaterialStock($service, $material, auth()->id());
+                CashFlow::where('reference_type', CashFlow::REFERENCE_EXPENSE)
+                    ->where('reference_id', $material->id)
+                    ->where('expense_category_id', $this->getSparepartExpenseCategoryId())
+                    ->delete();
+                $material->delete();
+            });
+        } catch (InvalidArgumentException $e) {
+            return back()->with('error', $e->getMessage());
+        }
 
         $service->refresh();
         $service->update(['payment_status' => Service::PAYMENT_BELUM_LUNAS]);
@@ -828,7 +918,7 @@ class ServiceController extends Controller
     }
 
     /**
-     * @param  array<int, array{product_id?: int, name?: string, quantity?: int, price?: float, notes?: string|null}>  $materials
+     * @param  array<int, array{product_id?: int, name?: string, quantity?: int, serial_numbers?: array<int, string>|string|null, price?: float, notes?: string|null}>  $materials
      */
     private function storeMaterials(Service $service, array $materials, bool $replace = false, ?int $userId = null): void
     {
@@ -839,31 +929,77 @@ class ServiceController extends Controller
         }
         [$locationType, $locationId] = $stockLocation;
         $txDate = now()->toDateString();
+        $actorId = $userId ?? auth()->id();
 
-        if ($replace) {
-            $oldMaterials = ServiceMaterial::where('service_id', $service->id)->get();
-            $oldMaterialIds = $oldMaterials->pluck('id')->toArray();
+        DB::transaction(function () use ($service, $materials, $replace, $stockService, $locationType, $locationId, $txDate, $actorId) {
+            if ($replace) {
+                $oldMaterials = ServiceMaterial::where('service_id', $service->id)->get();
+                $oldMaterialIds = $oldMaterials->pluck('id')->toArray();
 
-            // Kembalikan stok material lama ke cabang sebelum ditimpa ulang.
-            foreach ($oldMaterials as $old) {
-                $oldProductId = (int) ($old->product_id ?? 0);
-                $oldQty = (int) round((float) ($old->quantity ?? 0));
-                if ($oldProductId <= 0 || $oldQty <= 0) {
+                foreach ($oldMaterials as $old) {
+                    $this->restoreMaterialStock($service, $old, $actorId);
+                }
+
+                if (! empty($oldMaterialIds)) {
+                    CashFlow::where('reference_type', CashFlow::REFERENCE_EXPENSE)
+                        ->whereIn('reference_id', $oldMaterialIds)
+                        ->where('expense_category_id', $this->getSparepartExpenseCategoryId())
+                        ->delete();
+                }
+                ServiceMaterial::where('service_id', $service->id)->delete();
+            }
+
+            $usedSerials = [];
+            foreach ($materials as $mat) {
+                $productId = (int) ($mat['product_id'] ?? 0);
+                if ($productId <= 0) {
                     continue;
                 }
-                $product = Product::find($oldProductId);
+                $product = Product::with('category')->find($productId);
                 if (! $product) {
                     continue;
                 }
-                $stockService->addStock(
-                    $product,
-                    $locationType,
-                    $locationId,
-                    $oldQty,
-                    $userId ?? auth()->id(),
-                    null,
-                    $txDate
-                );
+
+                $serials = $this->normalizeMaterialSerials($mat['serial_numbers'] ?? []);
+                $usesSerial = $this->productUsesSerial($product, $locationType, $locationId);
+                if ($usesSerial) {
+                    if ($serials === []) {
+                        throw new InvalidArgumentException(__('Pilih nomor serial untuk produk :sku.', ['sku' => $product->sku ?: $product->id]));
+                    }
+                    foreach ($serials as $sn) {
+                        $key = strtoupper($sn);
+                        if (isset($usedSerials[$key])) {
+                            throw new InvalidArgumentException(__('Nomor serial :serial dipilih lebih dari sekali.', ['serial' => $sn]));
+                        }
+                        $usedSerials[$key] = true;
+                    }
+                    $qty = count($serials);
+                    $stockService->sellUnits($product, $locationType, $locationId, $serials);
+                } else {
+                    $qty = (int) ($mat['quantity'] ?? 0);
+                    if ($qty <= 0) {
+                        continue;
+                    }
+                    $serials = [];
+                    $stockService->reduceStock($product, $locationType, $locationId, $qty);
+                }
+
+                $name = trim(($product->sku ?? '').' '.($product->brand ?? '').' '.($product->series ?? ''));
+                if ($name === '') {
+                    $name = 'Produk #' . $product->id;
+                }
+                $serialText = $serials !== [] ? implode("\n", $serials) : null;
+                $material = ServiceMaterial::create([
+                    'service_id' => $service->id,
+                    'product_id' => $product->id,
+                    'payment_method_id' => null,
+                    'name' => $name,
+                    'quantity' => $qty,
+                    'serial_numbers' => $serialText,
+                    'hpp' => round((float) ($product->purchase_price ?? 0), 2),
+                    'price' => round((float) ($mat['price'] ?? 0), 2),
+                    'notes' => $mat['notes'] ?? null,
+                ]);
                 StockMutation::create([
                     'invoice_number' => $service->invoice_number,
                     'product_id' => $product->id,
@@ -871,73 +1007,128 @@ class ServiceController extends Controller
                     'from_location_id' => $locationId,
                     'to_location_type' => $locationType,
                     'to_location_id' => $locationId,
-                    'quantity' => $oldQty,
+                    'quantity' => $qty,
                     'biaya_distribusi_per_unit' => 0,
                     'distribution_payment_method_id' => null,
                     'mutation_date' => $txDate,
-                    'notes' => 'IN Koreksi Material Service - ' . $service->invoice_number,
-                    'serial_numbers' => null,
-                    'user_id' => $userId ?? auth()->id(),
+                    'notes' => 'OUT Material Service - ' . $service->invoice_number . ' - ' . $material->name,
+                    'serial_numbers' => $serialText,
+                    'user_id' => $actorId,
                 ]);
             }
+        });
+    }
 
-            if (! empty($oldMaterialIds)) {
-                CashFlow::where('reference_type', CashFlow::REFERENCE_EXPENSE)
-                    ->whereIn('reference_id', $oldMaterialIds)
-                    ->where('expense_category_id', $this->getSparepartExpenseCategoryId())
-                    ->delete();
-            }
-            ServiceMaterial::where('service_id', $service->id)->delete();
+    private function restoreMaterialStock(Service $service, ServiceMaterial $material, ?int $userId = null): void
+    {
+        $stockLocation = $service->stockLocation();
+        if (! $stockLocation) {
+            throw new InvalidArgumentException(__('Lokasi service tidak valid.'));
+        }
+        [$locationType, $locationId] = $stockLocation;
+
+        $productId = (int) ($material->product_id ?? 0);
+        $qty = (int) round((float) ($material->quantity ?? 0));
+        if ($productId <= 0 || $qty <= 0) {
+            return;
+        }
+        $product = Product::find($productId);
+        if (! $product) {
+            return;
         }
 
-        foreach ($materials as $mat) {
-            $productId = (int) ($mat['product_id'] ?? 0);
-            $qty = (int) ($mat['quantity'] ?? 0);
-            if ($productId <= 0 || $qty <= 0) {
-                continue;
+        $serials = $material->serialList();
+        $stockService = app(StockMutationService::class);
+        if ($serials !== []) {
+            ProductUnit::query()
+                ->where('product_id', $product->id)
+                ->whereIn('serial_number', $serials)
+                ->update([
+                    'status' => ProductUnit::STATUS_IN_STOCK,
+                    'sold_at' => null,
+                    'location_type' => $locationType,
+                    'location_id' => $locationId,
+                ]);
+            $stockService->recalculateStockQuantityIfExists($product->id, $locationType, $locationId);
+            $product->loadMissing('category');
+            if (! ($product->category?->requires_serial ?? true)) {
+                $stockService->addStock(
+                    $product,
+                    $locationType,
+                    $locationId,
+                    count($serials),
+                    $userId ?? auth()->id()
+                );
             }
-            $product = Product::find($productId);
-            if (! $product) {
-                continue;
-            }
-
-            $stockService->reduceStock(
+        } else {
+            $stockService->addStock(
                 $product,
                 $locationType,
                 $locationId,
-                $qty
+                $qty,
+                $userId ?? auth()->id(),
+                null,
+                now()->toDateString()
             );
-
-            $name = trim(($product->sku ?? '').' '.($product->brand ?? '').' '.($product->series ?? ''));
-            if ($name === '') {
-                $name = 'Produk #' . $product->id;
-            }
-            $material = ServiceMaterial::create([
-                'service_id' => $service->id,
-                'product_id' => $product->id,
-                'payment_method_id' => null,
-                'name' => $name,
-                'quantity' => $qty,
-                'hpp' => round((float) ($product->purchase_price ?? 0), 2),
-                'price' => round((float) ($mat['price'] ?? 0), 2),
-                'notes' => $mat['notes'] ?? null,
-            ]);
-            StockMutation::create([
-                'invoice_number' => $service->invoice_number,
-                'product_id' => $product->id,
-                'from_location_type' => $locationType,
-                'from_location_id' => $locationId,
-                'to_location_type' => $locationType,
-                'to_location_id' => $locationId,
-                'quantity' => $qty,
-                'biaya_distribusi_per_unit' => 0,
-                'distribution_payment_method_id' => null,
-                'mutation_date' => $txDate,
-                'notes' => 'OUT Material Service - ' . $service->invoice_number . ' - ' . $material->name,
-                'serial_numbers' => null,
-                'user_id' => $userId ?? auth()->id(),
-            ]);
         }
+        StockMutation::create([
+            'invoice_number' => $service->invoice_number,
+            'product_id' => $product->id,
+            'from_location_type' => $locationType,
+            'from_location_id' => $locationId,
+            'to_location_type' => $locationType,
+            'to_location_id' => $locationId,
+            'quantity' => $serials !== [] ? count($serials) : $qty,
+            'biaya_distribusi_per_unit' => 0,
+            'distribution_payment_method_id' => null,
+            'mutation_date' => now()->toDateString(),
+            'notes' => 'IN Koreksi Material Service - ' . $service->invoice_number,
+            'serial_numbers' => $serials !== [] ? implode("\n", $serials) : null,
+            'user_id' => $userId ?? auth()->id(),
+        ]);
+    }
+
+    /**
+     * @param  mixed  $raw
+     * @return list<string>
+     */
+    private function normalizeMaterialSerials(mixed $raw): array
+    {
+        if (is_string($raw)) {
+            $raw = preg_split('/[\r\n,;]+/', $raw) ?: [];
+        }
+        if (! is_array($raw)) {
+            return [];
+        }
+
+        $clean = [];
+        foreach ($raw as $sn) {
+            $sn = trim((string) $sn);
+            if ($sn === '') {
+                continue;
+            }
+            $clean[strtoupper($sn)] = $sn;
+        }
+
+        return array_values($clean);
+    }
+
+    private function productUsesSerial(Product $product, string $locationType, int $locationId): bool
+    {
+        $product->loadMissing('category');
+        if ($product->requiresSerialTracking()) {
+            return true;
+        }
+        if ($locationId <= 0) {
+            return false;
+        }
+
+        return ProductUnit::query()
+            ->where('product_id', $product->id)
+            ->where('location_type', $locationType)
+            ->where('location_id', $locationId)
+            ->where('status', ProductUnit::STATUS_IN_STOCK)
+            ->exists();
     }
 
     /**
@@ -1061,6 +1252,82 @@ class ServiceController extends Controller
                 'products.selling_price',
                 'stocks.quantity as stock_qty',
             ]);
+    }
+
+    /**
+     * @param  \Illuminate\Support\Collection<int, mixed>  $products
+     * @return \Illuminate\Support\Collection<int, object>
+     */
+    private function mapMaterialProducts($products, string $locationType, int $locationId, ?Service $service = null)
+    {
+        $rows = collect($products)->map(function ($p) {
+            return (object) [
+                'id' => (int) $p->id,
+                'category_id' => (int) ($p->category_id ?? 0),
+                'category_name' => (string) ($p->category_name ?? '-'),
+                'sku' => (string) ($p->sku ?? ''),
+                'brand' => (string) ($p->brand ?? ''),
+                'series' => (string) ($p->series ?? ''),
+                'label' => trim(($p->sku ?? '').' - '.($p->brand ?? '').' '.($p->series ?? '')),
+                'stock_qty' => (int) ($p->stock_qty ?? 0),
+                'uses_serial' => false,
+            ];
+        })->keyBy('id');
+
+        if ($service) {
+            foreach ($service->serviceMaterials as $mat) {
+                $pid = (int) ($mat->product_id ?? 0);
+                if ($pid <= 0 || $rows->has($pid)) {
+                    if ($pid > 0 && $rows->has($pid)) {
+                        $row = $rows->get($pid);
+                        $row->stock_qty = (int) $row->stock_qty + (int) round((float) $mat->quantity);
+                        $rows->put($pid, $row);
+                    }
+                    continue;
+                }
+                $product = Product::with('category')->find($pid);
+                if (! $product) {
+                    continue;
+                }
+                $rows->put($pid, (object) [
+                    'id' => $pid,
+                    'category_id' => (int) ($product->category_id ?? 0),
+                    'category_name' => (string) ($product->category?->name ?? '-'),
+                    'sku' => (string) ($product->sku ?? ''),
+                    'brand' => (string) ($product->brand ?? ''),
+                    'series' => (string) ($product->series ?? ''),
+                    'label' => trim(($product->sku ?? '').' - '.($product->brand ?? '').' '.($product->series ?? '')),
+                    'stock_qty' => (int) round((float) $mat->quantity),
+                    'uses_serial' => false,
+                ]);
+            }
+        }
+
+        $ids = $rows->keys()->map(fn ($id) => (int) $id)->all();
+        $serialIds = [];
+        if ($ids !== [] && $locationId > 0) {
+            $serialIds = ProductUnit::query()
+                ->whereIn('product_id', $ids)
+                ->where('location_type', $locationType)
+                ->where('location_id', $locationId)
+                ->where('status', ProductUnit::STATUS_IN_STOCK)
+                ->distinct()
+                ->pluck('product_id')
+                ->map(fn ($id) => (int) $id)
+                ->all();
+            $tracked = Product::query()->with('category')->whereIn('id', $ids)->get()
+                ->filter(fn (Product $product) => $product->requiresSerialTracking())
+                ->pluck('id')
+                ->map(fn ($id) => (int) $id)
+                ->all();
+            $serialIds = array_values(array_unique(array_merge($serialIds, $tracked)));
+        }
+
+        return $rows->map(function ($row) use ($serialIds) {
+            $row->uses_serial = in_array((int) $row->id, $serialIds, true);
+
+            return $row;
+        })->values();
     }
 
     private function refreshPaymentStatus(Service $service): void

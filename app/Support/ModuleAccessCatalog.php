@@ -68,6 +68,7 @@ class ModuleAccessCatalog
         ['slug' => 'stock-units', 'name' => 'Daftar Unit', 'group' => 'Stok', 'sort' => 150],
         ['slug' => 'unit-sku-transfers', 'name' => 'Pindah SKU Unit', 'group' => 'Stok', 'sort' => 155],
         ['slug' => 'unit-returns', 'name' => 'Retur Unit', 'group' => 'Stok', 'sort' => 156],
+        ['slug' => 'generate-barcodes', 'name' => 'Generate Barcode', 'group' => 'Stok', 'sort' => 157],
         ['slug' => 'stock-monitoring', 'name' => 'Monitoring Stok', 'group' => 'Stok', 'sort' => 160],
         ['slug' => 'stock-inout', 'name' => 'Mutasi Stok', 'group' => 'Stok', 'sort' => 170],
         ['slug' => 'damaged-goods', 'name' => 'Barang Rusak Cadangan', 'group' => 'Stok', 'sort' => 180],
@@ -122,6 +123,7 @@ class ModuleAccessCatalog
             'stock-units.' => 'stock-units',
             'unit-sku-transfers.' => 'unit-sku-transfers',
             'unit-returns.' => 'unit-returns',
+            'generate-barcodes.' => 'generate-barcodes',
             'stock-monitoring.' => 'stock-monitoring',
             'stock-inout.' => 'stock-inout',
             'damaged-goods.' => 'damaged-goods',
@@ -192,6 +194,55 @@ class ModuleAccessCatalog
         self::backfillUnitExchangeAndAuthorizeGrants();
         self::backfillUnitSkuTransferGrants();
         self::backfillUnitReturnGrants();
+        self::backfillGenerateBarcodeGrants();
+    }
+
+    /**
+     * Pastikan Super Admin & Admin Pusat punya akses awal modul Generate Barcode.
+     */
+    public static function backfillGenerateBarcodeGrants(): void
+    {
+        if (! Schema::hasTable('app_modules') || ! Schema::hasTable('role_module_permissions') || ! Schema::hasTable('roles')) {
+            return;
+        }
+
+        $moduleId = DB::table('app_modules')->where('slug', 'generate-barcodes')->value('id');
+        if (! $moduleId) {
+            return;
+        }
+
+        $roleIds = DB::table('roles')
+            ->whereIn('name', [Role::SUPER_ADMIN, Role::ADMIN_PUSAT])
+            ->pluck('id');
+        if ($roleIds->isEmpty()) {
+            return;
+        }
+
+        $now = now();
+        $rows = [];
+        foreach ($roleIds as $roleId) {
+            foreach (['select', 'create', 'update', 'delete', 'cancel', 'download'] as $action) {
+                $exists = DB::table('role_module_permissions')
+                    ->where('role_id', $roleId)
+                    ->where('module_id', $moduleId)
+                    ->where('action', $action)
+                    ->exists();
+                if ($exists) {
+                    continue;
+                }
+                $rows[] = [
+                    'role_id' => $roleId,
+                    'module_id' => $moduleId,
+                    'action' => $action,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ];
+            }
+        }
+
+        foreach (array_chunk($rows, 100) as $chunk) {
+            DB::table('role_module_permissions')->insert($chunk);
+        }
     }
 
     /**
@@ -572,6 +623,7 @@ class ModuleAccessCatalog
             'stock-mutations' => $transact,
             'stock-units' => $export,
             'unit-returns' => ['select', 'create', 'cancel'],
+            'generate-barcodes' => ['select', 'create', 'update', 'delete', 'cancel', 'download'],
             'stock-monitoring' => $see,
             'stock-inout' => $export,
             'damaged-goods' => $entry,
@@ -602,6 +654,7 @@ class ModuleAccessCatalog
             'stock-mutations' => $transact,
             'stock-units' => $export,
             'unit-returns' => ['select', 'create', 'cancel'],
+            'generate-barcodes' => ['select', 'create', 'update', 'delete', 'cancel', 'download'],
             'stock-monitoring' => $see,
             'stock-inout' => $export,
             'sales' => $transact,

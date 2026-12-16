@@ -16,6 +16,7 @@ class ServiceMaterial extends Model
         'payment_method_id',
         'name',
         'quantity',
+        'serial_numbers',
         'hpp',
         'price',
         'notes',
@@ -43,5 +44,23 @@ class ServiceMaterial extends Model
     public function product(): BelongsTo
     {
         return $this->belongsTo(Product::class);
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function serialList(): array
+    {
+        $raw = trim((string) ($this->serial_numbers ?? ''));
+        if ($raw === '') {
+            return [];
+        }
+
+        $parts = preg_split('/[\r\n,;]+/', $raw) ?: [];
+
+        return array_values(array_filter(array_map(
+            static fn ($sn) => trim((string) $sn),
+            $parts
+        ), static fn ($sn) => $sn !== ''));
     }
 }

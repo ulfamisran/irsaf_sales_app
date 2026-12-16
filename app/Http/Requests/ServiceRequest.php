@@ -80,6 +80,8 @@ class ServiceRequest extends FormRequest
             'materials.*.product_id' => ['nullable', 'exists:products,id'],
             'materials.*.name' => ['nullable', 'string', 'max:150'],
             'materials.*.quantity' => ['nullable', 'integer', 'min:1', 'required_with:materials.*.product_id'],
+            'materials.*.serial_numbers' => ['nullable', 'array'],
+            'materials.*.serial_numbers.*' => ['nullable', 'string', 'max:191'],
             'materials.*.price' => ['nullable', 'numeric', 'min:0', 'required_with:materials.*.product_id'],
             'materials.*.notes' => ['nullable', 'string'],
         ];
