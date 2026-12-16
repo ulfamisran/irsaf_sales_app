@@ -356,7 +356,14 @@
             if (typeof window.parseRupiahToNumber === 'function') {
                 return window.parseRupiahToNumber(val);
             }
-            const raw = String(val ?? '').replace(/[^\d]/g, '');
+            const str = String(val ?? '').trim();
+            if (!str) return 0;
+            if (/^\d+\.\d{1,2}$/.test(str)) return Math.round(parseFloat(str));
+            if (/^\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(str)) {
+                return parseFloat((str.split(',')[0] || '').replace(/\./g, '')) || 0;
+            }
+            if (/^\d+,\d{1,2}$/.test(str)) return Math.round(parseFloat(str.replace(',', '.')));
+            const raw = str.replace(/[^\d]/g, '');
             return raw ? parseFloat(raw) : 0;
         }
         function toQty(val) {
@@ -440,5 +447,7 @@
         };
         customerSelect?.addEventListener('change', toggleCustomerFields);
         toggleCustomerFields();
+        document.addEventListener('DOMContentLoaded', refreshPaymentSum);
+        document.addEventListener('rupiah:formatted', refreshPaymentSum);
     </script>
 </x-app-layout>

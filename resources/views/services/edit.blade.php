@@ -145,11 +145,15 @@
                                 $sparepartInvoiceTotal = ($service->sparePartServicePurchases ?? collect())->sum(fn ($p) => (float) ($p->total ?? 0));
                                 $jasa = (float) old('service_fee', $service->service_price);
                                 $totalBiayaService = $jasa + $sparepartInvoiceTotal;
+                                $serviceFeeInput = old('service_fee');
+                                if ($serviceFeeInput === null || $serviceFeeInput === '') {
+                                    $serviceFeeInput = number_format((float) $service->service_price, 0, ',', '.');
+                                }
                             @endphp
 
                             <div>
                                 <x-input-label for="service_fee" :value="__('Biaya Jasa Service')" />
-                                <x-text-input id="service_fee" class="block mt-1 w-full" type="text" name="service_fee" data-rupiah="true" :value="old('service_fee', $service->service_price)" required />
+                                <x-text-input id="service_fee" class="block mt-1 w-full" type="text" name="service_fee" data-rupiah="true" :value="$serviceFeeInput" required />
                             </div>
 
                             <div class="rounded-lg border border-slate-200 bg-slate-50/50 p-4 text-sm text-slate-800">
@@ -260,7 +264,14 @@
             if (typeof window.parseRupiahToNumber === 'function') {
                 return window.parseRupiahToNumber(val);
             }
-            const raw = String(val ?? '').replace(/[^\d]/g, '');
+            const str = String(val ?? '').trim();
+            if (!str) return 0;
+            if (/^\d+\.\d{1,2}$/.test(str)) return Math.round(parseFloat(str));
+            if (/^\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(str)) {
+                return parseFloat((str.split(',')[0] || '').replace(/\./g, '')) || 0;
+            }
+            if (/^\d+,\d{1,2}$/.test(str)) return Math.round(parseFloat(str.replace(',', '.')));
+            const raw = str.replace(/[^\d]/g, '');
             return raw ? parseFloat(raw) : 0;
         }
         function toQty(val) {
@@ -350,6 +361,7 @@
             document.getElementById('service_fee')?.setAttribute('required', 'required');
         }
 
-        setTimeout(() => refresh(), 0);
+        document.addEventListener('DOMContentLoaded', refresh);
+        document.addEventListener('rupiah:formatted', refresh);
     </script>
 </x-app-layout>

@@ -109,4 +109,7 @@ function attachRupiahFormatter(container) {
 window.attachRupiahFormatter = attachRupiahFormatter;
 window.parseRupiahToNumber = parseRupiahToNumber;
 
-document.addEventListener('DOMContentLoaded', attachRupiahFormatter);
+document.addEventListener('DOMContentLoaded', () => {
+    attachRupiahFormatter();
+    document.dispatchEvent(new Event('rupiah:formatted'));
+});

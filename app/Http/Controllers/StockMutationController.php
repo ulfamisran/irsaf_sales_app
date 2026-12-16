@@ -1283,9 +1283,9 @@ class StockMutationController extends Controller
                 return back()->withInput()->with('error', __('Minimal 1 produk harus ditambahkan.'));
             }
 
-            $invoiceNumber = $this->stockMutationService->generateDistributionInvoiceNumber();
-
             DB::beginTransaction();
+
+            $invoiceNumber = $this->stockMutationService->generateDistributionInvoiceNumber();
 
             $totalBiaya = 0;
             $details = [];
@@ -1341,20 +1341,31 @@ class StockMutationController extends Controller
             $totalPaid = collect($distributionPayments)->sum('amount');
 
             $deferAuthorization = app(\App\Services\AuthorizationService::class)->enabled('stock-mutations');
-            $distribution = Distribution::create([
-                'invoice_number' => $invoiceNumber,
-                'from_location_type' => $fromLocationType,
-                'from_location_id' => $fromLocationId,
-                'to_location_type' => $request->to_location_type,
-                'to_location_id' => (int) $request->to_location_id,
-                'total' => round($totalBiaya, 2),
-                'total_paid' => round($totalPaid, 2),
-                'notes' => $request->notes,
-                'user_id' => $user->id,
-                'distribution_date' => $request->mutation_date,
-                'status' => $deferAuthorization ? Distribution::STATUS_OPEN : Distribution::STATUS_ACTIVE,
-                'requires_authorization' => $deferAuthorization,
-            ]);
+            $distribution = null;
+            for ($attempt = 1; $attempt <= 5; $attempt++) {
+                try {
+                    $distribution = Distribution::create([
+                        'invoice_number' => $invoiceNumber,
+                        'from_location_type' => $fromLocationType,
+                        'from_location_id' => $fromLocationId,
+                        'to_location_type' => $request->to_location_type,
+                        'to_location_id' => (int) $request->to_location_id,
+                        'total' => round($totalBiaya, 2),
+                        'total_paid' => round($totalPaid, 2),
+                        'notes' => $request->notes,
+                        'user_id' => $user->id,
+                        'distribution_date' => $request->mutation_date,
+                        'status' => $deferAuthorization ? Distribution::STATUS_OPEN : Distribution::STATUS_ACTIVE,
+                        'requires_authorization' => $deferAuthorization,
+                    ]);
+                    break;
+                } catch (\Illuminate\Database\UniqueConstraintViolationException $e) {
+                    if ($attempt === 5) {
+                        throw $e;
+                    }
+                    $invoiceNumber = $this->stockMutationService->generateDistributionInvoiceNumber();
+                }
+            }
 
             $mutations = [];
             foreach ($details as $detail) {
@@ -1470,6 +1481,10 @@ class StockMutationController extends Controller
             app(TransactionProofService::class)->storeUploaded($request, $distribution, $user->id);
 
             DB::commit();
+        } catch (\Illuminate\Database\UniqueConstraintViolationException $e) {
+            DB::rollBack();
+
+            return back()->withInput()->with('error', __('Nomor distribusi bentrok. Silakan simpan ulang.'));
         } catch (\Exception $e) {
             DB::rollBack();
 

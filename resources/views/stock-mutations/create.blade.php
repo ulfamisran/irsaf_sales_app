@@ -22,7 +22,7 @@
             @endif
             <div class="bg-white overflow-hidden shadow-sm sm:rounded-lg">
                 <div class="p-6">
-                    <form method="POST" action="{{ route('stock-mutations.store') }}" id="distribution-form" enctype="multipart/form-data">
+                    <form method="POST" action="{{ route('stock-mutations.store') }}" id="distribution-form" enctype="multipart/form-data" data-once-submit data-submitting-label="{{ __('Menyimpan...') }}">
                         @csrf
                         <div class="space-y-6">
                             {{-- Location From --}}
@@ -807,4 +807,5 @@
             });
         });
     </script>
+    @include('partials.once-submit-script')
 </x-app-layout>

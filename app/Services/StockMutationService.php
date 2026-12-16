@@ -1075,12 +1075,24 @@ class StockMutationService
     public function generateDistributionInvoiceNumber(): string
     {
         $prefix = 'DIST-' . date('Ymd') . '-';
-        $last = StockMutation::where('invoice_number', 'like', $prefix . '%')
-            ->orderByDesc('id')
-            ->first();
-        $seq = $last ? (int) substr($last->invoice_number, -4) + 1 : 1;
+        $lock = DB::transactionLevel() > 0;
 
-        return $prefix . str_pad((string) $seq, 4, '0', STR_PAD_LEFT);
+        $distributionQuery = Distribution::query()->where('invoice_number', 'like', $prefix . '%');
+        $mutationQuery = StockMutation::query()->where('invoice_number', 'like', $prefix . '%');
+        if ($lock) {
+            $distributionQuery->lockForUpdate();
+            $mutationQuery->lockForUpdate();
+        }
+
+        $maxSeq = 0;
+        foreach ($distributionQuery->pluck('invoice_number')->merge($mutationQuery->pluck('invoice_number')) as $invoiceNumber) {
+            if (preg_match('/^' . preg_quote($prefix, '/') . '(\d+)$/', (string) $invoiceNumber, $matches) !== 1) {
+                continue;
+            }
+            $maxSeq = max($maxSeq, (int) $matches[1]);
+        }
+
+        return $prefix . str_pad((string) ($maxSeq + 1), 4, '0', STR_PAD_LEFT);
     }
 
     /**
