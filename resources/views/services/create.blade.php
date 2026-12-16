@@ -139,6 +139,12 @@
                                 <x-input-error :messages="$errors->get('service_fee')" class="mt-2" />
                             </div>
 
+                            <div class="rounded-lg border border-slate-200 bg-slate-50/50 p-4 text-sm text-slate-800">
+                                <p class="font-semibold">{{ __('Total Biaya Service') }}</p>
+                                <p class="mt-1 text-xs text-slate-600">{{ __('Rumus: biaya jasa service + material yang dipilih') }}</p>
+                                <p id="total-biaya-service-amount" class="mt-2 text-xl font-bold text-indigo-700">Rp 0</p>
+                            </div>
+
                             <div>
                                 <x-input-label for="description" :value="__('Keterangan (Opsional)')" />
                                 <textarea id="description" name="description" class="block mt-1 w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500" rows="2">{{ old('description') }}</textarea>
@@ -388,6 +394,10 @@
         function refreshPaymentSum() {
             const fee = toNumber(document.getElementById('service_fee')?.value || '0') || 0;
             const totalPrice = fee + totalMaterialsPrice();
+            const totalBiayaEl = document.getElementById('total-biaya-service-amount');
+            if (totalBiayaEl) {
+                totalBiayaEl.textContent = 'Rp ' + Math.round(totalPrice).toLocaleString('id-ID');
+            }
             let sum = 0;
             document.querySelectorAll('#payment-rows input[name*="[amount]"]').forEach(inp => {
                 const v = toNumber(inp.value || '0');

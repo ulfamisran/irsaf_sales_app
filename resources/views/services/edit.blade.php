@@ -143,8 +143,9 @@
 
                             @php
                                 $sparepartInvoiceTotal = ($service->sparePartServicePurchases ?? collect())->sum(fn ($p) => (float) ($p->total ?? 0));
+                                $manualMaterialsTotal = ($service->serviceMaterials ?? collect())->sum(fn ($m) => (float) ($m->price ?? 0) * (float) ($m->quantity ?? 0));
                                 $jasa = (float) old('service_fee', $service->service_price);
-                                $totalBiayaService = $jasa + $sparepartInvoiceTotal;
+                                $totalBiayaService = $jasa + $sparepartInvoiceTotal + $manualMaterialsTotal;
                                 $serviceFeeInput = old('service_fee');
                                 if ($serviceFeeInput === null || $serviceFeeInput === '') {
                                     $serviceFeeInput = number_format((float) $service->service_price, 0, ',', '.');
@@ -158,7 +159,7 @@
 
                             <div class="rounded-lg border border-slate-200 bg-slate-50/50 p-4 text-sm text-slate-800">
                                 <p class="font-semibold">{{ __('Total Biaya Service') }}</p>
-                                <p class="mt-1 text-xs text-slate-600">{{ __('Rumus: total invoice pembelian sparepart (terhubung) + biaya jasa service') }}</p>
+                                <p class="mt-1 text-xs text-slate-600">{{ __('Rumus: biaya jasa service + material yang dipilih + total invoice pembelian sparepart (terhubung)') }}</p>
                                 <p id="total-biaya-service-amount" class="mt-2 text-xl font-bold text-indigo-700">Rp {{ number_format($totalBiayaService, 0, ',', '.') }}</p>
                             </div>
 
@@ -296,7 +297,8 @@
         function refresh() {
             const fee = toNumber(document.getElementById('service_fee')?.value || 0) || 0;
             const spare = Number(sparepartPurchasesTotal) || 0;
-            const totalBiayaService = spare + fee;
+            const materials = totalMaterialsPrice();
+            const totalBiayaService = spare + fee + materials;
             const totalBiayaEl = document.getElementById('total-biaya-service-amount');
             if (totalBiayaEl) {
                 totalBiayaEl.textContent = 'Rp ' + Math.round(totalBiayaService).toLocaleString('id-ID');

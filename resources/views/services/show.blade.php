@@ -80,8 +80,7 @@
                         <div class="md:col-span-2"><p class="text-sm text-gray-500">{{ __('Detail Laptop') }}</p><p class="font-medium">{{ $service->laptop_detail ?? '-' }}</p></div>
                         <div class="md:col-span-2"><p class="text-sm text-gray-500">{{ __('Kerusakan') }}</p><p class="font-medium whitespace-pre-line">{{ $service->damage_description ?? '-' }}</p></div>
                         @php
-                            $sparepartInvoiceTotalShow = ($service->sparePartServicePurchases ?? collect())->sum(fn ($p) => (float) ($p->total ?? 0));
-                            $totalBiayaServiceShow = (float) $service->service_price + $sparepartInvoiceTotalShow;
+                            $totalBiayaServiceShow = (float) $service->total_service_price;
                         @endphp
                         <div><p class="text-sm text-gray-500">{{ __('Biaya Jasa Service') }}</p><p class="font-medium">{{ number_format($service->service_price, 0, ',', '.') }}</p></div>
                         <div><p class="text-sm text-gray-500">{{ __('Total Biaya Service') }}</p><p class="font-medium">{{ number_format($totalBiayaServiceShow, 0, ',', '.') }}</p></div>
