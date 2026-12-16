@@ -114,6 +114,7 @@
                             <th class="px-3 py-2 text-left text-xs font-medium text-slate-500 uppercase">{{ __('Tanggal hapus') }}</th>
                             <th class="px-3 py-2 text-left text-xs font-medium text-slate-500 uppercase">{{ __('SKU') }}</th>
                             <th class="px-3 py-2 text-left text-xs font-medium text-slate-500 uppercase">{{ __('SN') }}</th>
+                            <th class="px-3 py-2 text-left text-xs font-medium text-slate-500 uppercase">{{ __('Status terakhir') }}</th>
                             <th class="px-3 py-2 text-left text-xs font-medium text-slate-500 uppercase">{{ __('Lokasi terakhir') }}</th>
                             <th class="px-3 py-2 text-left text-xs font-medium text-slate-500 uppercase">{{ __('User') }}</th>
                             <th class="px-3 py-2 text-left text-xs font-medium text-slate-500 uppercase">{{ __('Alasan') }}</th>
@@ -130,13 +131,14 @@
                                     @endif
                                 </td>
                                 <td class="px-3 py-2 font-mono">{{ $log->serial_number }}</td>
+                                <td class="px-3 py-2">{{ $log->previousStatusLabel() }}</td>
                                 <td class="px-3 py-2">{{ $log->locationLabel() }}</td>
                                 <td class="px-3 py-2">{{ $log->deleted_by_name ?: ($log->user?->name ?? '-') }}</td>
                                 <td class="px-3 py-2 text-slate-700">{{ $log->reason }}</td>
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="6" class="px-4 py-12 text-center text-slate-500">{{ __('Belum ada riwayat hapus unit.') }}</td>
+                                <td colspan="7" class="px-4 py-12 text-center text-slate-500">{{ __('Belum ada riwayat hapus unit.') }}</td>
                             </tr>
                         @endforelse
                     </tbody>

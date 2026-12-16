@@ -50,4 +50,16 @@ class DeletedProductUnit extends Model
         return app(\App\Services\ProductUnitDeletionService::class)
             ->locationLabel($this->location_type, $this->location_id ? (int) $this->location_id : null);
     }
+
+    public function previousStatusLabel(): string
+    {
+        $status = trim((string) ($this->status ?? ''));
+        if ($status === '') {
+            return '-';
+        }
+
+        $unit = new ProductUnit(['status' => $status]);
+
+        return $unit->statusLabel();
+    }
 }

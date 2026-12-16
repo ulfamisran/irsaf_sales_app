@@ -30,6 +30,7 @@ class UnitDeletionLogController extends Controller
                     ->orWhere('sku', 'like', '%'.$search.'%')
                     ->orWhere('reason', 'like', '%'.$search.'%')
                     ->orWhere('location_name', 'like', '%'.$search.'%')
+                    ->orWhere('status', 'like', '%'.$search.'%')
                     ->orWhere('deleted_by_name', 'like', '%'.$search.'%')
                     ->orWhereHas('user', fn ($userQuery) => $userQuery->where('name', 'like', '%'.$search.'%'));
             });
