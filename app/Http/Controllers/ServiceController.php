@@ -364,6 +364,8 @@ class ServiceController extends Controller
             return response()->json([
                 'uses_serial' => false,
                 'serial_numbers' => [],
+                'units' => [],
+                'selling_price' => (float) ($product->selling_price ?? 0),
             ]);
         }
 
@@ -374,8 +376,13 @@ class ServiceController extends Controller
             ->where('status', ProductUnit::STATUS_IN_STOCK)
             ->orderBy('serial_number')
             ->limit(500)
-            ->pluck('serial_number')
-            ->all();
+            ->get(['serial_number', 'harga_jual']);
+
+        $units = $serials->map(fn ($u) => [
+            'serial_number' => (string) $u->serial_number,
+            'harga_jual' => (float) ($u->harga_jual ?? 0),
+        ])->values();
+        $serialNumbers = $units->pluck('serial_number')->all();
 
         if (! empty($validated['service_id'])) {
             $service = Service::query()->find((int) $validated['service_id']);
@@ -387,14 +394,25 @@ class ServiceController extends Controller
                     ->get()
                     ->flatMap(fn (ServiceMaterial $mat) => $mat->serialList())
                     ->all();
-                $serials = array_values(array_unique(array_merge($serials, $used)));
-                sort($serials);
+                foreach ($used as $sn) {
+                    if (! in_array($sn, $serialNumbers, true)) {
+                        $serialNumbers[] = $sn;
+                        $units->push([
+                            'serial_number' => $sn,
+                            'harga_jual' => (float) ($product->selling_price ?? 0),
+                        ]);
+                    }
+                }
+                $serialNumbers = array_values(array_unique($serialNumbers));
+                sort($serialNumbers);
             }
         }
 
         return response()->json([
             'uses_serial' => true,
-            'serial_numbers' => $serials,
+            'serial_numbers' => $serialNumbers,
+            'units' => $units->values()->all(),
+            'selling_price' => (float) ($product->selling_price ?? 0),
         ]);
     }
 
@@ -1253,6 +1271,8 @@ class ServiceController extends Controller
                 'stock_qty' => (int) ($p->stock_qty ?? 0),
                 'uses_serial' => (bool) ($p->uses_serial ?? false),
                 'serials' => is_array($p->serials ?? null) ? $p->serials : [],
+                'units' => is_array($p->units ?? null) ? $p->units : [],
+                'selling_price' => (float) ($p->selling_price ?? 0),
             ];
         })->keyBy('id');
 
@@ -1282,6 +1302,8 @@ class ServiceController extends Controller
                     'stock_qty' => (int) round((float) $mat->quantity),
                     'uses_serial' => false,
                     'serials' => $mat->serialList(),
+                    'units' => [],
+                    'selling_price' => (float) ($product->selling_price ?? 0),
                 ]);
             }
         }

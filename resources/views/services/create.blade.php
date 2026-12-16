@@ -184,6 +184,8 @@
             'stock_qty' => (int) ($p->stock_qty ?? 0),
             'uses_serial' => (bool) ($p->uses_serial ?? false),
             'serials' => is_array($p->serials ?? null) ? $p->serials : [],
+            'units' => is_array($p->units ?? null) ? $p->units : [],
+            'selling_price' => (float) ($p->selling_price ?? 0),
         ])->values()->toArray();
         $saldoMapBranch = $saldoMapBranch ?? [];
     @endphp
@@ -260,6 +262,8 @@
                     stock_qty: Number(p.stock_qty || 0),
                     uses_serial: !!p.uses_serial,
                     serials: Array.isArray(p.serials) ? p.serials : [],
+                    units: Array.isArray(p.units) ? p.units : [],
+                    selling_price: Number(p.selling_price || 0),
                 }));
                 Object.keys(materialSerialCache).forEach(k => delete materialSerialCache[k]);
                 saldoMapBranch[locationId] = data.saldo_per_pm || {};

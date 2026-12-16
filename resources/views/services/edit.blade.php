@@ -214,6 +214,8 @@
             'stock_qty' => (int) ($p->stock_qty ?? 0),
             'uses_serial' => (bool) ($p->uses_serial ?? false),
             'serials' => is_array($p->serials ?? null) ? $p->serials : [],
+            'units' => is_array($p->units ?? null) ? $p->units : [],
+            'selling_price' => (float) ($p->selling_price ?? 0),
         ])->values()->toArray();
         $editStockLocation = $service->stockLocation();
         $saldoMapBranch = $saldoMapBranch ?? [];

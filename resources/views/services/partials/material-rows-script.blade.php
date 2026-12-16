@@ -55,7 +55,49 @@
             if (empty) empty.classList.toggle('hidden', items.length > 0);
         }
 
-        function setMaterialProduct(row, productId) {
+        function formatMaterialPrice(value) {
+            const numeric = String(Math.round(Number(value) || 0));
+            if (!numeric || numeric === '0') return '';
+            return numeric.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+        }
+
+        function fillMaterialPrice(row, amount) {
+            const priceInput = row.querySelector('.material-price-input');
+            if (!priceInput) return;
+            const formatted = formatMaterialPrice(amount);
+            if (!formatted) return;
+            priceInput.value = formatted;
+            priceInput.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+
+        function productDefaultPrice(product) {
+            if (!product) return 0;
+            const selling = Number(product.selling_price || 0);
+            if (selling > 0) return selling;
+            const unitPrice = (Array.isArray(product.units) ? product.units : [])
+                .map(u => Number(u.harga_jual || 0))
+                .find(v => v > 0);
+            return unitPrice || 0;
+        }
+
+        function serialUnitPrice(product, serial) {
+            const unit = (Array.isArray(product?.units) ? product.units : [])
+                .find(u => String(u.serial_number) === String(serial));
+            const harga = Number(unit?.harga_jual || 0);
+            return harga > 0 ? harga : productDefaultPrice(product);
+        }
+
+        function fillPriceFromSelectedSerials(row) {
+            const product = findMaterialProduct(row.querySelector('.material-product-id')?.value || '');
+            const serials = selectedMaterialSerials(row);
+            if (!product || !serials.length) return;
+            fillMaterialPrice(row, serialUnitPrice(product, serials[serials.length - 1]));
+        }
+
+        function setMaterialProduct(row, productId, options = {}) {
+            if (!options.restoring) {
+                delete row.dataset.keepSavedPrice;
+            }
             const product = findMaterialProduct(productId);
             const hidden = row.querySelector('.material-product-id');
             const label = row.querySelector('.material-product-label');
@@ -71,6 +113,9 @@
             if (catSel && product && product.category_id) {
                 catSel.value = String(product.category_id);
             }
+            if (product && options.fillPrice !== false) {
+                fillMaterialPrice(row, productDefaultPrice(product));
+            }
             syncMaterialQtyOrSerial(row);
         }
 
@@ -85,6 +130,11 @@
             const countEl = row.querySelector('.material-serial-count');
             if (countEl) countEl.textContent = String(serials.length);
             if (typeof window.refreshServiceMaterialTotals === 'function') window.refreshServiceMaterialTotals();
+        }
+
+        function maybeFillSerialPrice(row) {
+            if (row.dataset.keepSavedPrice === '1') return;
+            fillPriceFromSelectedSerials(row);
         }
 
         async function loadMaterialSerials(row, preferred = []) {
@@ -110,7 +160,11 @@
                     serials = Array.isArray(data.serial_numbers) ? data.serial_numbers : [];
                     materialSerialCache[cacheKey] = serials;
                     const product = findMaterialProduct(productId);
-                    if (product) product.uses_serial = !!data.uses_serial;
+                    if (product) {
+                        product.uses_serial = !!data.uses_serial;
+                        if (Array.isArray(data.units)) product.units = data.units;
+                        if (Number(data.selling_price || 0) > 0) product.selling_price = Number(data.selling_price);
+                    }
                 } catch (e) {
                     box.innerHTML = '<p class="text-xs text-rose-600">Gagal memuat SN.</p>';
                     return;
@@ -121,6 +175,7 @@
                 preferred = Array.from(new Set([...(preferred || []), pending]));
                 delete row.dataset.pendingSerial;
             }
+            const hadPendingSerial = pending !== '';
             const preferredSet = new Set((preferred || []).map(String));
             const taken = new Set();
             document.querySelectorAll('#material-rows .material-row').forEach(other => {
@@ -132,6 +187,7 @@
             if (!visible.length) {
                 box.innerHTML = '<p class="text-xs text-slate-500">Tidak ada SN tersedia.</p>';
                 syncMaterialQtyFromSerials(row);
+                delete row.dataset.autoFillSerialPrice;
                 return;
             }
             box.innerHTML = visible.map(sn => {
@@ -143,9 +199,18 @@
                 </label>`;
             }).join('');
             box.querySelectorAll('.material-serial-check').forEach(el => {
-                el.addEventListener('change', () => syncMaterialQtyFromSerials(row));
+                el.addEventListener('change', () => {
+                    delete row.dataset.keepSavedPrice;
+                    syncMaterialQtyFromSerials(row);
+                    maybeFillSerialPrice(row);
+                });
             });
             syncMaterialQtyFromSerials(row);
+            if (hadPendingSerial || row.dataset.autoFillSerialPrice === '1') {
+                delete row.dataset.keepSavedPrice;
+                maybeFillSerialPrice(row);
+            }
+            delete row.dataset.autoFillSerialPrice;
         }
 
         function syncMaterialQtyOrSerial(row, preferredSerials = []) {
@@ -291,14 +356,18 @@
                 if (check && !check.disabled) {
                     check.checked = true;
                     serialSearch.value = '';
+                    div.dataset.autoFillSerialPrice = '1';
                     loadMaterialSerials(div, selectedMaterialSerials(div));
                 }
             });
 
+            if (pref.price) {
+                div.dataset.keepSavedPrice = '1';
+            }
             if (pref.product_id) {
                 const product = findMaterialProduct(pref.product_id);
                 if (product && catSel && product.category_id) catSel.value = String(product.category_id);
-                setMaterialProduct(div, pref.product_id);
+                setMaterialProduct(div, pref.product_id, { fillPrice: !pref.price, restoring: true });
             }
             const preferredSerials = Array.isArray(pref.serial_numbers) ? pref.serial_numbers : [];
             if (preferredSerials.length) {
@@ -326,7 +395,7 @@
                 if (currentProd && !findMaterialProduct(currentProd)) {
                     setMaterialProduct(row, '');
                 } else if (currentProd) {
-                    setMaterialProduct(row, currentProd);
+                    setMaterialProduct(row, currentProd, { fillPrice: false });
                 }
             });
         }
