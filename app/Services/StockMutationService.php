@@ -451,27 +451,42 @@ class StockMutationService
                 );
             }
 
+            $product->loadMissing('category');
+            $requiresSerial = $product->category?->requires_serial ?? true;
+            $soldCount = count($serialNumbers);
+            $stock = null;
+
+            // Sinkronkan qty sebelum unit ditandai terjual. Kalau tidak, unit in-stock
+            // yang baru dipilih tidak ikut terhitung dan stok cabang terbaca 0.
+            if (! $requiresSerial) {
+                $this->syncNonSerialStockFloor($product, $locationType, $locationId);
+                $stock = Stock::query()
+                    ->where('product_id', $product->id)
+                    ->where('location_type', $locationType)
+                    ->where('location_id', $locationId)
+                    ->lockForUpdate()
+                    ->first();
+                if (! $stock) {
+                    $stock = Stock::firstOrCreate(
+                        [
+                            'product_id' => $product->id,
+                            'location_type' => $locationType,
+                            'location_id' => $locationId,
+                        ],
+                        ['quantity' => 0]
+                    );
+                }
+                if ((int) $stock->quantity < $soldCount) {
+                    throw new InvalidArgumentException($this->insufficientStockMessage($product, $soldCount, (int) $stock->quantity));
+                }
+            }
+
             ProductUnit::whereIn('id', $units->pluck('id')->all())->update([
                 'status' => ProductUnit::STATUS_SOLD,
                 'sold_at' => $soldAt,
             ]);
 
-            $product->loadMissing('category');
-            if (! ($product->category?->requires_serial ?? true)) {
-                // Kategori non-serial: stok qty adalah sumber kebenaran — kurangi sesuai jumlah serial terjual.
-                $this->syncNonSerialStockFloor($product, $locationType, $locationId);
-                $stock = Stock::firstOrCreate(
-                    [
-                        'product_id' => $product->id,
-                        'location_type' => $locationType,
-                        'location_id' => $locationId,
-                    ],
-                    ['quantity' => 0]
-                );
-                $soldCount = count($serialNumbers);
-                if ((int) $stock->quantity < $soldCount) {
-                    throw new InvalidArgumentException($this->insufficientStockMessage($product, $soldCount, (int) $stock->quantity));
-                }
+            if (! $requiresSerial) {
                 $stock->decrement('quantity', $soldCount);
             } else {
                 $this->recalculateStockQuantity($product->id, $locationType, $locationId);
