@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Support\Rupiah;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
@@ -15,6 +16,8 @@ class ServiceRequest extends FormRequest
 
     protected function prepareForValidation(): void
     {
+        $this->normalizeMoneyInputs();
+
         $user = $this->user();
         if (! $user || $user->isSuperAdminOrAdminPusat()) {
             return;
@@ -30,6 +33,41 @@ class ServiceRequest extends FormRequest
                 'entry_date' => $service?->entry_date?->toDateString()
                     ?? Carbon::now('Asia/Makassar')->toDateString(),
             ]);
+        }
+    }
+
+    private function normalizeMoneyInputs(): void
+    {
+        $merge = [];
+
+        foreach (['service_fee', 'service_cost'] as $field) {
+            if ($this->exists($field)) {
+                $merge[$field] = Rupiah::parse($this->input($field));
+            }
+        }
+
+        $payments = $this->input('payments');
+        if (is_array($payments)) {
+            foreach ($payments as $i => $payment) {
+                if (is_array($payment) && array_key_exists('amount', $payment)) {
+                    $payments[$i]['amount'] = Rupiah::parse($payment['amount']);
+                }
+            }
+            $merge['payments'] = $payments;
+        }
+
+        $materials = $this->input('materials');
+        if (is_array($materials)) {
+            foreach ($materials as $i => $material) {
+                if (is_array($material) && array_key_exists('price', $material)) {
+                    $materials[$i]['price'] = Rupiah::parse($material['price']);
+                }
+            }
+            $merge['materials'] = $materials;
+        }
+
+        if ($merge !== []) {
+            $this->merge($merge);
         }
     }
 

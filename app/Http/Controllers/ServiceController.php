@@ -595,8 +595,8 @@ class ServiceController extends Controller
                 $request->laptop_type,
                 $request->laptop_detail,
                 $request->damage_description,
-                (float) $request->input('service_cost', $service->service_cost),
-                (float) $request->service_fee,
+                \App\Support\Rupiah::parseOrZero($request->input('service_cost', $service->service_cost)),
+                \App\Support\Rupiah::parseOrZero($request->service_fee),
                 $request->entry_date,
                 $request->input('payments', []),
                 $request->description,
@@ -638,6 +638,16 @@ class ServiceController extends Controller
             $this->proofs->assertHasProof($service);
         }
 
+        $payments = $request->input('payments', []);
+        if (is_array($payments)) {
+            foreach ($payments as $i => $payment) {
+                if (is_array($payment) && array_key_exists('amount', $payment)) {
+                    $payments[$i]['amount'] = \App\Support\Rupiah::parse($payment['amount']);
+                }
+            }
+            $request->merge(['payments' => $payments]);
+        }
+
         $validated = $request->validate([
             'payments' => ['required', 'array', 'min:1'],
             'payments.*.payment_method_id' => ['required', 'exists:payment_methods,id'],
@@ -677,6 +687,16 @@ class ServiceController extends Controller
             return back()->with('error', $e->getMessage());
         }
 
+        $materials = $request->input('materials', []);
+        if (is_array($materials)) {
+            foreach ($materials as $i => $material) {
+                if (is_array($material) && array_key_exists('price', $material)) {
+                    $materials[$i]['price'] = \App\Support\Rupiah::parse($material['price']);
+                }
+            }
+            $request->merge(['materials' => $materials]);
+        }
+
         $validated = $request->validate([
             'materials' => ['required', 'array', 'min:1'],
             'materials.*.product_id' => ['required', 'exists:products,id'],
@@ -693,8 +713,7 @@ class ServiceController extends Controller
             return back()->withInput()->with('error', $e->getMessage());
         }
 
-        $service->refresh();
-        $service->update(['payment_status' => Service::PAYMENT_BELUM_LUNAS]);
+        $this->refreshPaymentStatus($service);
 
         return redirect()->route('services.show', $service)->with('success', __('Material service berhasil disimpan.'));
     }
@@ -722,8 +741,7 @@ class ServiceController extends Controller
             return back()->with('error', $e->getMessage());
         }
 
-        $service->refresh();
-        $service->update(['payment_status' => Service::PAYMENT_BELUM_LUNAS]);
+        $this->refreshPaymentStatus($service);
 
         return redirect()->route('services.show', $service)->with('success', __('Material service berhasil dihapus.'));
     }
@@ -1016,7 +1034,7 @@ class ServiceController extends Controller
                     'quantity' => $qty,
                     'serial_numbers' => $serialText,
                     'hpp' => round((float) ($product->purchase_price ?? 0), 2),
-                    'price' => round((float) ($mat['price'] ?? 0), 2),
+                    'price' => round(\App\Support\Rupiah::parseOrZero($mat['price'] ?? 0), 2),
                     'notes' => $mat['notes'] ?? null,
                 ]);
                 StockMutation::create([
@@ -1159,7 +1177,7 @@ class ServiceController extends Controller
         foreach ($materials as $mat) {
             $productId = (int) ($mat['product_id'] ?? 0);
             $qty = (int) ($mat['quantity'] ?? 0);
-            $price = (float) ($mat['price'] ?? 0);
+            $price = \App\Support\Rupiah::parseOrZero($mat['price'] ?? 0);
             if ($productId > 0 && $qty > 0 && $price >= 0) {
                 $sum += $qty * $price;
             }
@@ -1354,14 +1372,9 @@ class ServiceController extends Controller
     private function refreshPaymentStatus(Service $service): void
     {
         $service->refresh();
-        if ($service->status === Service::STATUS_OPEN) {
-            $service->update(['payment_status' => Service::PAYMENT_BELUM_LUNAS]);
-            return;
-        }
-        $totalPrice = (float) $service->total_service_price;
-        $paid = (float) $service->total_paid;
+        $service->loadMissing(['payments', 'serviceMaterials', 'sparePartServicePurchases']);
         $service->update([
-            'payment_status' => $paid >= $totalPrice - 0.02 ? Service::PAYMENT_LUNAS : Service::PAYMENT_BELUM_LUNAS,
+            'payment_status' => $service->isPaidOff() ? Service::PAYMENT_LUNAS : Service::PAYMENT_BELUM_LUNAS,
         ]);
     }
 }

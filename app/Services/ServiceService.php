@@ -99,7 +99,7 @@ class ServiceService
             $warehouseId
         ) {
             $invoiceNumber = $this->generateInvoiceNumber();
-            $isPaidOff = $targetStatus === Service::STATUS_COMPLETED && $paymentSum >= $totalPrice - 0.02;
+            $isPaidOff = $paymentSum >= $totalPrice - 0.02;
 
             $service = Service::create([
                 'invoice_number' => $invoiceNumber,
@@ -125,7 +125,7 @@ class ServiceService
             $postCash = $targetStatus === Service::STATUS_COMPLETED;
             $serviceCategory = $postCash ? IncomeCategory::resolveByCode('SERV', 'Service') : null;
             foreach ($payments as $p) {
-                $amt = round((float) ($p['amount'] ?? 0), 2);
+                $amt = round(\App\Support\Rupiah::parseOrZero($p['amount'] ?? 0), 2);
                 if ($amt <= 0) {
                     continue;
                 }
@@ -231,7 +231,7 @@ class ServiceService
         }
 
         $branch = $service->branch_id ? Branch::find($service->branch_id) : null;
-        $isPaidOff = $markAsReleased && $paymentSum >= $totalPrice - 0.02;
+        $isPaidOff = $paymentSum >= $totalPrice - 0.02;
 
         return DB::transaction(function () use (
             $service,
@@ -285,7 +285,7 @@ class ServiceService
             $postCash = $markAsReleased;
             $serviceCategory = $postCash ? IncomeCategory::resolveByCode('SERV', 'Service') : null;
             foreach ($payments as $p) {
-                $amt = round((float) ($p['amount'] ?? 0), 2);
+                $amt = round(\App\Support\Rupiah::parseOrZero($p['amount'] ?? 0), 2);
                 if ($amt <= 0) {
                     continue;
                 }
@@ -374,7 +374,7 @@ class ServiceService
             $postCash = $markCompleted;
             $serviceCategory = $postCash ? IncomeCategory::resolveByCode('SERV', 'Service') : null;
             foreach ($payments as $p) {
-                $amt = round((float) ($p['amount'] ?? 0), 2);
+                $amt = round(\App\Support\Rupiah::parseOrZero($p['amount'] ?? 0), 2);
                 if ($amt <= 0) {
                     continue;
                 }
@@ -408,7 +408,7 @@ class ServiceService
 
             $updates = [
                 'total_paid' => $totalPaid,
-                'payment_status' => $markCompleted && $totalPaid >= $totalPrice - 0.02 ? Service::PAYMENT_LUNAS : Service::PAYMENT_BELUM_LUNAS,
+                'payment_status' => $totalPaid >= $totalPrice - 0.02 ? Service::PAYMENT_LUNAS : Service::PAYMENT_BELUM_LUNAS,
             ];
             if ($exitDate) {
                 $updates['exit_date'] = $exitDate;
@@ -459,7 +459,11 @@ class ServiceService
 
         return DB::transaction(function () use ($service, $updates) {
             $service->update($updates);
-            $this->postDeferredServiceCashIns($service->fresh(), $updates['exit_date'], auth()->id());
+            $fresh = $service->fresh()->load(['payments', 'serviceMaterials', 'sparePartServicePurchases']);
+            $fresh->update([
+                'payment_status' => $fresh->isPaidOff() ? Service::PAYMENT_LUNAS : Service::PAYMENT_BELUM_LUNAS,
+            ]);
+            $this->postDeferredServiceCashIns($fresh->fresh(), $updates['exit_date'], auth()->id());
             $this->consumeLinkedSparepartOnRelease($service, auth()->id(), $updates['exit_date']);
 
             return $service->fresh()->load(['payments.paymentMethod', 'branch', 'user', 'customer']);
@@ -629,7 +633,7 @@ class ServiceService
     {
         $sum = 0.0;
         foreach ($payments as $p) {
-            $amt = (float) ($p['amount'] ?? 0);
+            $amt = \App\Support\Rupiah::parseOrZero($p['amount'] ?? 0);
             if ($amt > 0) {
                 $sum += $amt;
             }

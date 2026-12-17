@@ -217,7 +217,7 @@ class Service extends Model
 
     public function isPaidOff(): bool
     {
-        if ($this->status === self::STATUS_OPEN) {
+        if ($this->status === self::STATUS_CANCEL) {
             return false;
         }
         $total = (float) $this->total_service_price;
