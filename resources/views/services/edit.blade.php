@@ -335,7 +335,7 @@
                 const productId = row.querySelector('.material-product-id')?.value || '';
                 if (!productId) continue;
                 const product = findMaterialProduct(productId);
-                if (product?.uses_serial && selectedMaterialSerials(row).length === 0) {
+                if ((product?.uses_serial || row.querySelector('.material-serial-wrap:not(.hidden)')) && selectedMaterialSerials(row).length === 0) {
                     e.preventDefault();
                     alert(@json(__('Pilih minimal satu SN untuk produk berserial.')));
                     return;

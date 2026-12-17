@@ -358,7 +358,22 @@ class ServiceController extends Controller
         }
 
         $product = Product::with('category')->find((int) $validated['product_id']);
-        $usesSerial = $product ? $this->productUsesSerial($product, $locationType, $locationId) : false;
+        $used = [];
+        if ($product && ! empty($validated['service_id'])) {
+            $service = Service::query()->find((int) $validated['service_id']);
+            if ($service) {
+                $this->authorizeServiceAccess($service);
+                $used = ServiceMaterial::query()
+                    ->where('service_id', $service->id)
+                    ->where('product_id', $product->id)
+                    ->get()
+                    ->flatMap(fn (ServiceMaterial $mat) => $mat->serialList())
+                    ->all();
+            }
+        }
+        $usesSerial = $product
+            ? ($this->productUsesSerial($product, $locationType, $locationId) || $used !== [])
+            : false;
 
         if (! $product || $locationId <= 0 || ! $usesSerial) {
             return response()->json([
@@ -384,29 +399,17 @@ class ServiceController extends Controller
         ])->values();
         $serialNumbers = $units->pluck('serial_number')->all();
 
-        if (! empty($validated['service_id'])) {
-            $service = Service::query()->find((int) $validated['service_id']);
-            if ($service) {
-                $this->authorizeServiceAccess($service);
-                $used = ServiceMaterial::query()
-                    ->where('service_id', $service->id)
-                    ->where('product_id', $product->id)
-                    ->get()
-                    ->flatMap(fn (ServiceMaterial $mat) => $mat->serialList())
-                    ->all();
-                foreach ($used as $sn) {
-                    if (! in_array($sn, $serialNumbers, true)) {
-                        $serialNumbers[] = $sn;
-                        $units->push([
-                            'serial_number' => $sn,
-                            'harga_jual' => (float) ($product->selling_price ?? 0),
-                        ]);
-                    }
-                }
-                $serialNumbers = array_values(array_unique($serialNumbers));
-                sort($serialNumbers);
+        foreach ($used as $sn) {
+            if (! in_array($sn, $serialNumbers, true)) {
+                $serialNumbers[] = $sn;
+                $units->push([
+                    'serial_number' => $sn,
+                    'harga_jual' => (float) ($product->selling_price ?? 0),
+                ]);
             }
         }
+        $serialNumbers = array_values(array_unique($serialNumbers));
+        sort($serialNumbers);
 
         return response()->json([
             'uses_serial' => true,
@@ -969,11 +972,18 @@ class ServiceController extends Controller
         $actorId = $userId ?? auth()->id();
 
         DB::transaction(function () use ($service, $materials, $replace, $stockService, $locationType, $locationId, $txDate, $actorId) {
+            $previousSerialsByProduct = [];
             if ($replace) {
                 $oldMaterials = ServiceMaterial::where('service_id', $service->id)->get();
                 $oldMaterialIds = $oldMaterials->pluck('id')->toArray();
 
                 foreach ($oldMaterials as $old) {
+                    $pid = (int) ($old->product_id ?? 0);
+                    if ($pid > 0) {
+                        foreach ($old->serialList() as $sn) {
+                            $previousSerialsByProduct[$pid][] = $sn;
+                        }
+                    }
                     $this->restoreMaterialStock($service, $old, $actorId);
                 }
 
@@ -998,8 +1008,13 @@ class ServiceController extends Controller
                 }
 
                 $serials = $this->normalizeMaterialSerials($mat['serial_numbers'] ?? []);
-                $usesSerial = $this->productUsesSerial($product, $locationType, $locationId);
+                $usesSerial = $this->productUsesSerial($product, $locationType, $locationId)
+                    || ! empty($previousSerialsByProduct[$productId]);
                 if ($usesSerial) {
+                    if ($serials === [] && ! empty($previousSerialsByProduct[$productId])) {
+                        $serials = $this->normalizeMaterialSerials($previousSerialsByProduct[$productId]);
+                        unset($previousSerialsByProduct[$productId]);
+                    }
                     if ($serials === []) {
                         throw new InvalidArgumentException(__('Pilih nomor serial untuk produk :sku.', ['sku' => $product->sku ?: $product->id]));
                     }
@@ -1294,9 +1309,17 @@ class ServiceController extends Controller
             ];
         })->keyBy('id');
 
+        $savedSerialsByProduct = [];
         if ($service) {
             foreach ($service->serviceMaterials as $mat) {
                 $pid = (int) ($mat->product_id ?? 0);
+                $savedSerials = $mat->serialList();
+                if ($pid > 0 && $savedSerials !== []) {
+                    $savedSerialsByProduct[$pid] = array_values(array_unique(array_merge(
+                        $savedSerialsByProduct[$pid] ?? [],
+                        $savedSerials
+                    )));
+                }
                 if ($pid <= 0 || $rows->has($pid)) {
                     if ($pid > 0 && $rows->has($pid)) {
                         $row = $rows->get($pid);
@@ -1318,8 +1341,8 @@ class ServiceController extends Controller
                     'series' => (string) ($product->series ?? ''),
                     'label' => trim(($product->sku ?? '').' - '.($product->brand ?? '').' '.($product->series ?? '')),
                     'stock_qty' => (int) round((float) $mat->quantity),
-                    'uses_serial' => false,
-                    'serials' => $mat->serialList(),
+                    'uses_serial' => $savedSerials !== [],
+                    'serials' => $savedSerials,
                     'units' => [],
                     'selling_price' => (float) ($product->selling_price ?? 0),
                 ]);
@@ -1359,11 +1382,14 @@ class ServiceController extends Controller
                 ->map(fn ($rows) => $rows->pluck('serial_number')->values()->all());
         }
 
-        return $rows->map(function ($row) use ($serialIds, $serialsByProduct) {
-            $row->uses_serial = in_array((int) $row->id, $serialIds, true) || (bool) ($row->uses_serial ?? false);
+        return $rows->map(function ($row) use ($serialIds, $serialsByProduct, $savedSerialsByProduct) {
+            $saved = $savedSerialsByProduct[(int) $row->id] ?? [];
+            $row->uses_serial = in_array((int) $row->id, $serialIds, true)
+                || (bool) ($row->uses_serial ?? false)
+                || $saved !== [];
             $existing = is_array($row->serials ?? null) ? $row->serials : [];
             $fromUnits = $serialsByProduct->get((int) $row->id, []);
-            $row->serials = array_values(array_unique(array_merge($existing, $fromUnits)));
+            $row->serials = array_values(array_unique(array_merge($existing, $fromUnits, $saved)));
 
             return $row;
         })->values();

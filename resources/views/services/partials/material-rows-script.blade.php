@@ -97,6 +97,7 @@
         function setMaterialProduct(row, productId, options = {}) {
             if (!options.restoring) {
                 delete row.dataset.keepSavedPrice;
+                clearSerialFallbacks(row);
             }
             const product = findMaterialProduct(productId);
             const hidden = row.querySelector('.material-product-id');
@@ -116,11 +117,31 @@
             if (product && options.fillPrice !== false) {
                 fillMaterialPrice(row, productDefaultPrice(product));
             }
-            syncMaterialQtyOrSerial(row);
+            syncMaterialQtyOrSerial(row, options.preferredSerials || []);
         }
 
         function selectedMaterialSerials(row) {
-            return Array.from(row.querySelectorAll('.material-serial-check:checked')).map(el => el.value);
+            const checked = Array.from(row.querySelectorAll('.material-serial-check:checked')).map(el => el.value);
+            if (checked.length) return checked;
+            return Array.from(row.querySelectorAll('.material-serial-fallback')).map(el => el.value).filter(Boolean);
+        }
+
+        function setSerialFallbacks(row, serials) {
+            row.querySelectorAll('.material-serial-fallback').forEach(el => el.remove());
+            (serials || []).forEach(sn => {
+                const value = String(sn || '').trim();
+                if (!value) return;
+                const input = document.createElement('input');
+                input.type = 'hidden';
+                input.className = 'material-serial-fallback';
+                input.name = row.dataset.serialName;
+                input.value = value;
+                row.appendChild(input);
+            });
+        }
+
+        function clearSerialFallbacks(row) {
+            row.querySelectorAll('.material-serial-fallback').forEach(el => el.remove());
         }
 
         function syncMaterialQtyFromSerials(row) {
@@ -161,7 +182,7 @@
                     materialSerialCache[cacheKey] = serials;
                     const product = findMaterialProduct(productId);
                     if (product) {
-                        product.uses_serial = !!data.uses_serial;
+                        product.uses_serial = !!data.uses_serial || (preferred || []).length > 0;
                         if (Array.isArray(data.units)) product.units = data.units;
                         if (Number(data.selling_price || 0) > 0) product.selling_price = Number(data.selling_price);
                     }
@@ -177,19 +198,32 @@
             }
             const hadPendingSerial = pending !== '';
             const preferredSet = new Set((preferred || []).map(String));
+            (preferred || []).forEach(sn => {
+                const value = String(sn || '').trim();
+                if (value && !serials.map(String).includes(value)) {
+                    serials = serials.concat([value]);
+                }
+            });
             const taken = new Set();
             document.querySelectorAll('#material-rows .material-row').forEach(other => {
                 if (other === row) return;
                 selectedMaterialSerials(other).forEach(sn => taken.add(String(sn)));
             });
             const filter = String(row.querySelector('.material-serial-search')?.value || '').trim().toLowerCase();
-            const visible = serials.filter(sn => !filter || String(sn).toLowerCase().includes(filter));
+            const visible = serials.filter(sn => preferredSet.has(String(sn)) || !filter || String(sn).toLowerCase().includes(filter));
             if (!visible.length) {
                 box.innerHTML = '<p class="text-xs text-slate-500">Tidak ada SN tersedia.</p>';
-                syncMaterialQtyFromSerials(row);
+                if ((preferred || []).length) {
+                    setSerialFallbacks(row, preferred);
+                    const qtyInput = row.querySelector('.material-qty-input');
+                    if (qtyInput) qtyInput.value = String(preferred.length);
+                } else {
+                    syncMaterialQtyFromSerials(row);
+                }
                 delete row.dataset.autoFillSerialPrice;
                 return;
             }
+            clearSerialFallbacks(row);
             box.innerHTML = visible.map(sn => {
                 const disabled = taken.has(String(sn)) && !preferredSet.has(String(sn)) ? 'disabled' : '';
                 const checked = preferredSet.has(String(sn)) ? 'checked' : '';
@@ -218,7 +252,8 @@
             const qtyWrap = row.querySelector('.material-qty-wrap');
             const serialWrap = row.querySelector('.material-serial-wrap');
             const qtyInput = row.querySelector('.material-qty-input');
-            const usesSerial = !!(product && product.uses_serial);
+            const usesSerial = !!(product && product.uses_serial) || (preferredSerials || []).length > 0;
+            if (product && usesSerial) product.uses_serial = true;
             if (qtyWrap) qtyWrap.classList.toggle('hidden', usesSerial);
             if (serialWrap) serialWrap.classList.toggle('hidden', !usesSerial);
             if (qtyInput) {
@@ -364,14 +399,14 @@
             if (pref.price) {
                 div.dataset.keepSavedPrice = '1';
             }
+            const preferredSerials = Array.isArray(pref.serial_numbers) ? pref.serial_numbers.filter(Boolean) : [];
+            if (preferredSerials.length) {
+                setSerialFallbacks(div, preferredSerials);
+            }
             if (pref.product_id) {
                 const product = findMaterialProduct(pref.product_id);
                 if (product && catSel && product.category_id) catSel.value = String(product.category_id);
-                setMaterialProduct(div, pref.product_id, { fillPrice: !pref.price, restoring: true });
-            }
-            const preferredSerials = Array.isArray(pref.serial_numbers) ? pref.serial_numbers : [];
-            if (preferredSerials.length) {
-                syncMaterialQtyOrSerial(div, preferredSerials);
+                setMaterialProduct(div, pref.product_id, { fillPrice: !pref.price, restoring: true, preferredSerials });
             }
             if (pref.quantity) div.querySelector('.material-qty-input').value = String(pref.quantity);
             if (pref.price) div.querySelector('.material-price-input').value = String(pref.price);
@@ -395,7 +430,7 @@
                 if (currentProd && !findMaterialProduct(currentProd)) {
                     setMaterialProduct(row, '');
                 } else if (currentProd) {
-                    setMaterialProduct(row, currentProd, { fillPrice: false });
+                    setMaterialProduct(row, currentProd, { fillPrice: false, preferredSerials: selectedMaterialSerials(row) });
                 }
             });
         }
